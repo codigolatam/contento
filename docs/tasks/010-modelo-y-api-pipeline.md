@@ -27,7 +27,7 @@ puerta humana. Toda superficie posterior consume esta API.
   `member`, `session`, `apikey`.
 - La propuesta, sección Solución: estados, primera puerta,
   recursos, permisos.
-- `recordEvent`/`listEvents` de `events.ts` a nivel base de
+- `recordEvent`/`listEvents` de `events.ts` en base de
   datos; `createApp` sin acceso a DB hoy.
 
 ## Resultado esperado
@@ -37,18 +37,30 @@ puerta humana. Toda superficie posterior consume esta API.
   API— y el workspace al que se aplica la petición; todas las
   rutas de dominio se montan sobre ella.
 - Modelo: `pieza` (workspace, estado, tema, pregunta del lector,
-  ángulo, campos congelados), `documento` (workspace, tipo,
-  título, cuerpo, congelado) y el enlace pieza↔recurso.
-  El enum de estados incluye `descartada` desde el principio
-  aunque aún sea inalcanzable.
+  ángulo, campos congelados), `documento` (workspace, tipo
+  —`recurso`, `manuscrito`: función, no fase—, título, cuerpo,
+  congelado) y el enlace pieza↔recurso —solo recursos: el
+  manuscrito es propiedad directa de su pieza, no una fila del
+  enlace—. El documento lleva la referencia a su pieza para el
+  manuscrito —columna preparada aquí, poblada en 011—. El enum de
+  estados incluye `descartada` desde el principio aunque aún sea
+  inalcanzable.
 - API: crear pieza con `topic` obligatorio (nace en `propuesta`),
   editar campos antes de congelar —sin dejar el tema vacío—, crear
-  recurso, ligar, desligar y borrar, y la
-  transición `aprobar` —que verifica los cuatro requisitos,
+  recurso —título y nota obligatorios—, ligar, desligar y borrar, y
+  la transición `aprobar` —que verifica los cuatro requisitos,
   enumera los faltantes, congela los campos y registra el evento
-  con el actor—.
+  con el actor y un snapshot del soporte: ids, títulos y número de
+  recursos—.
 - El alta de la pieza y cada transición registran su evento con
-  el actor.
+  el actor; ligar, desligar y borrar recursos registran evento con
+  snapshot del recurso —el rastro no muere con el documento—.
+  Los eventos llevan `workspace_id` para análisis y auditoría del
+  workspace.
+- El borrado público de documentos se restringe a `recurso`: el
+  manuscrito no tiene CRUD genérico y su ciclo depende de la pieza.
+- La identidad no vacía se valida también en el dominio, no solo
+  en el borde HTTP.
 - Permisos en el servidor: `aprobar` exige actor de sesión
   (cualquier miembro; `403` a clave de API); desligar o borrar
   recursos de una pieza aprobada también. Ligar sigue libre tras
@@ -64,6 +76,12 @@ puerta humana. Toda superficie posterior consume esta API.
 - Cada `403` de clave de API —aprobar y quitar soporte de pieza
   aprobada— queda cubierto en la suite.
 - La madurez `n/4` la calcula el servidor.
+- El evento de aprobación lleva el snapshot del soporte; ligar,
+  desligar y borrar recursos registran evento con snapshot.
+- Un recurso sin nota no cuenta como soporte: la creación exige
+  título y nota no vacíos.
+- El borrado de documentos rechaza cualquier tipo que no sea
+  `recurso`, cubierto en la suite.
 
 ## Procedimiento sugerido
 
@@ -106,7 +124,7 @@ puerta humana. Toda superficie posterior consume esta API.
   - D001 — stack Hono + Drizzle + better-auth.
   - D002 — un único esquema pg-core; PGlite en desarrollo y pruebas.
   - D003 — los endpoints nuevos viven bajo `/api`.
-  - D005 — una única entidad `documento` con `tipo` (`recurso`, `borrador`) que gobierna su ciclo; diseñar la tabla pensando en el versionado de la propuesta 003.
+  - D005 — una única entidad `documento` con `tipo` que declara función y gobierna su ciclo —`recurso`, `manuscrito`—; diseñar la tabla pensando en el versionado de la propuesta 003.
 - **Épica:** `docs/epics/002-pipeline-editorial.md` — decisiones transversales ya tomadas: la resolución de actor nace aquí como infraestructura compartida, el enum incluye `descartada` desde el principio, el `n/4` lo calcula el servidor, las puertas exigen actor de sesión y el alta más cada transición registran evento con actor.
 
 ## Conectividad
@@ -116,34 +134,34 @@ puerta humana. Toda superficie posterior consume esta API.
 Todo lo que la tarea asume existe en el codebase:
 
 - `session` (con `activeOrganizationId`), `member` y `apikey` están en `src/server/schema.ts`; `verifyApiKey` devuelve `referenceId` ligada al workspace (verificado en `api-keys.test.ts`).
-- `recordEvent`/`listEvents` existen a nivel base de datos en `src/server/events.ts`.
+- `recordEvent`/`listEvents` existen en base de datos en `src/server/events.ts`.
 - `createApp` no recibe la base de datos hoy —montar las rutas de dominio sobre ella es el propio alcance de la tarea, no una capacidad faltante—.
 - `drizzle.config.ts` apunta a `src/server/schema.ts`; la migración nueva se genera con drizzle-kit como las cuatro existentes.
 
 ## Plan técnico
 
-El servidor es Hono con rutas montadas sobre la app (`mountAuth` es el patrón: cada módulo recibe sus dependencias y registra endpoints bajo `/api`). La persistencia es drizzle/pg-core con migraciones de drizzle-kit y PGlite en desarrollo y pruebas; `recordEvent`/`listEvents` ya existen a nivel base de datos y aceptan el handle transaccional. La tarea añade el primer dominio de negocio: resolución de actor → workspace, modelo pieza/documento/enlace y la API del pipeline.
+El servidor es Hono con rutas montadas sobre la app (`mountAuth` es el patrón: cada módulo recibe sus dependencias y registra endpoints bajo `/api`). La persistencia es drizzle/pg-core con migraciones de drizzle-kit y PGlite en desarrollo y pruebas; `recordEvent`/`listEvents` ya existen en base de datos y aceptan el handle transaccional. La tarea añade el primer dominio de negocio: resolución de actor → workspace, modelo pieza/documento/enlace y la API del pipeline.
 
 Decisiones transversales del plan:
 
-- **Vocabulario en inglés, dominio en español:** estados `proposal`, `idea_approved`, `drafting`, `ready`, `discarded`; tipos `resource`, `draft` (abierto a `brief`, `style_guide` sin migración — columna `text` + unión en código). Eventos `piece.created`, `piece.approved`. La UI traduce a las etiquetas del PRD.
-- **Cardinalidad en código, no en constraints:** todo vínculo pieza↔documento es una fila de `piece_document`; el «un borrador por pieza» lo garantiza la transacción de `empezar_redaccion` (011), que de todos modos debe comprobarlo para ser idempotente. Escape hatch documentado: columna `role` o `piece_id` si se quisiera backstop después.
-- **Requisitos como lista declarativa:** `REQUIREMENTS` en código — cada entrada declara cómo se satisface; `n/4` y `missing[]` se derivan. Un quinto requisito futuro es una entrada, no una migración.
-- **Congelación con evidencia:** `fields_frozen` booleano (012 lo descongela); el evento `piece.approved` lleva en `data` el snapshot de los campos aprobados.
-- **Estado en tablas, historia en eventos:** `piece`/`document` no llevan `created_by`; la autoría vive en `event.actor` con formato `user:{id}`/`api-key:{id}` del que `actor.ts` es el único dueño.
+- **Vocabulario en inglés, dominio en español:** estados `proposal`, `idea_approved`, `drafting`, `ready`, `discarded`; tipos `resource`, `manuscript` (abierto a `brief`, `style_guide` sin migración — columna `text` + unión en código). El tipo declara función, no fase: el texto de la pieza es `manuscript` en escritura y aprobado; la fase la llevan `frozen` y el estado. Eventos `piece.created`, `piece.approved`, `piece.support_linked`, `piece.support_unlinked`, `piece.support_deleted`. La UI traduce a las etiquetas del PRD.
+- **El manuscrito es propiedad de la pieza, no una fila del enlace:** `piece_document` queda solo para recursos —asociación muchos-a-muchos compartible—; el manuscrito referencia directamente a su pieza (`document.piece_id`, uno-a-uno protegido con unique parcial, permanente, nunca desligable). La columna se crea en esta migración; se puebla en 011 al implementar `empezar_redaccion`.
+- **Requisitos como lista declarativa:** `REQUIREMENTS` en código — cada entrada declara cómo se satisface; `n/4` y `missing[]` se derivan. Un quinto requisito futuro es una entrada, no una migración. La madurez es medida de preparación para la puerta: la muestran las tarjetas en `proposal`.
+- **Congelación con evidencia:** `fields_frozen` booleano (012 lo descongela); el evento `piece.approved` lleva en `data` el snapshot de los campos aprobados **y del soporte** —ids, títulos y número de recursos—: la evidencia de por qué avanzó no depende de que los recursos sigan existiendo o ligados.
+- **Estado en tablas, historia en eventos:** `piece`/`document` no llevan `created_by`; la autoría vive en `event.actor` con formato `user:{id}`/`api-key:{id}` del que `actor.ts` es el único dueño. Los eventos llevan `workspace_id` para análisis posterior y auditoría del workspace; ligar, desligar y borrar recursos registran evento con snapshot del recurso.
 
 - [x] Esquema `piece`, `document` y `piece_document` + migración generada con drizzle-kit
   - Aporta: persiste el modelo del pipeline; `PIECE_STATUSES` completo desde el inicio (incluida `discarded`, inalcanzable) y `DOCUMENT_TYPES` extensible sin migración; `piece_document` es el único mecanismo de vínculo pieza↔documento, uniforme para recurso, borrador y brief futuros.
-  - Contexto: `piece` lleva `workspace_id`, `status`, `topic`, `reader_question`, `angle`, `fields_frozen` y timestamps, con índice `(workspace_id, status)`; `document` lleva `workspace_id`, `type`, `title`, `body`, `frozen` y timestamps, con índice `(workspace_id, type)`; `piece_document` es PK `(piece_id, document_id)` con `created_at` e índice en `document_id` para «piezas que sostiene este recurso»; nombres en inglés, FKs con `onDelete: cascade`.
+  - Contexto: `piece` lleva `workspace_id`, `status`, `topic`, `reader_question`, `angle`, `fields_frozen` y timestamps, con índice `(workspace_id, status)`; `document` lleva `workspace_id`, `type`, `title`, `body`, `frozen`, `piece_id` nullable —solo manuscritos— y timestamps, con índice `(workspace_id, type)` y unique parcial de un manuscrito por pieza; `piece_document` es PK `(piece_id, document_id)` con `created_at` e índice en `document_id` para «piezas que sostiene este recurso» —solo recursos—; nombres en inglés, FKs con `onDelete: cascade`. `event` gana `workspace_id` en la misma migración.
 - [x] `src/server/actor.ts`: resolución de actor y guard de sesión
   - Aporta: la frontera sesión/clave y el tenant se deciden en un solo lugar; todas las rutas de dominio heredan actor + workspace y el `403` a clave es reusable.
   - Contexto: sin `activeOrganizationId` válido, el workspace es el personal del propio usuario —la asociación estable es `user.personalWorkspaceId` —puntero inmutable escrito al crear la cuenta y rellenado en la migración para cuentas previas por titularidad verificada (membresía `owner` + slug original, o un único espacio `personal` en propiedad)—, no el slug (renombrable) ni cualquier membresía en una organización `personal` (un usuario puede ser invitado al espacio personal de otro)—; el campo también lo pueblan `organization/create` y `organization/accept-invitation` además de `set-active`; la clave llega por la cabecera `x-api-key` y se verifica con `auth.api.verifyApiKey` (`referenceId` = workspace); la sesión tiene prioridad si llegan ambas; el actor para eventos es `user:{userId}`/`api-key:{keyId}`.
 - [x] `src/server/pieces.ts`: operaciones de dominio sobre `DbHandle`
   - Aporta: la lógica de la puerta, la madurez y las reglas de recursos queda pura y testeable, reutilizable por las tareas 011, 012 y 013; `approvePiece` confirma cambio + evento en una transacción.
-  - Contexto: «pieza aprobada» para la regla de soporte es `status !== 'proposal'`; solo documentos `type='resource'` son ligables por API; `recordEvent` ya acepta el handle transaccional.
+  - Contexto: «pieza aprobada» para la regla de soporte es `status !== 'proposal'`; solo documentos `type='resource'` son ligables por API; `recordEvent` ya acepta el handle transaccional. Aprobar registra el snapshot del soporte en el evento; ligar, desligar y borrar registran evento con snapshot del recurso. La identidad no vacía se valida en dominio, no solo en las rutas.
 - [x] `src/server/pipeline.ts` + wiring: rutas bajo `/api` montadas con `mountPipeline(app, { db, auth })` paralelo a `mountAuth`, conectado en `server.ts`
   - Aporta: la API consumible por la interfaz (014) y por agentes queda publicada; los errores son JSON `{ error, ... }` con 400 validación, 401 sin actor, 403 clave en puerta humana, 404 recurso de otro workspace y 409 congelado o requisitos faltantes.
-  - Contexto: `createApp` sigue sin acceso a la base de datos; `GET /api/pieces` sirve `maturity` por pieza; `GET /api/pieces/:id` devuelve pieza + documentos ligados + `missing[]` + `maturity`; `POST /api/documents` acepta `pieceIds` para nacer ligado; `GET /api/documents` lista los recursos del workspace con sus piezas.
+  - Contexto: `createApp` sigue sin acceso a la base de datos; `GET /api/pieces` sirve `maturity` por pieza; `GET /api/pieces/:id` devuelve la proyección editorial `{ piece, resources, manuscript }` —el manuscrito `null` hasta 011— + `missing[]` + `maturity`; los endpoints de recursos viven bajo `/api/resources` —la API pública proyecta el modelo editorial, no la tabla interna—: `POST` exige título y nota no vacíos y acepta `pieceIds` para nacer ligado, `GET` lista los recursos del workspace con sus piezas y `DELETE` solo opera sobre recursos.
 - [x] Suite completa y gates (eslint, typecheck, cobertura 100%)
 
 ## Suite de pruebas esperada
@@ -176,26 +194,29 @@ Decisiones transversales del plan:
 
 - Aprobar con requisitos faltantes → 409 enumerando `missing`, sin cambio de estado (E)
 - Pregunta del lector y ángulo presentes pero en blanco cuentan como faltantes; el tema no puede quedar vacío (B)
-- Aprobar completa → `idea_approved`, `fields_frozen` y evento `piece.approved` con el snapshot de campos y el actor (O)
+- Aprobar completa → `idea_approved`, `fields_frozen` y evento `piece.approved` con el snapshot de campos, del soporte —ids, títulos, count— y el actor (O)
 - Aprobar con clave de API → 403 (B)
 - Re-aprobar una pieza ya aprobada → 409 (E)
 
 **CU-9 — Gestionar recursos:**
 
-- Crear recurso suelto → 201 con `type: resource` (O)
+- Crear recurso suelto con título y nota → 201 con `type: resource` (O)
+- Crear recurso sin nota o con nota en blanco → 400 (B)
 - Crear recurso con `pieceIds` → nace ligado y la madurez de la pieza salta (I)
 - Ligar un recurso existente a una pieza → 201 y cuenta para la puerta (O)
 - Ligar un documento de otro workspace → 404 (B, tenant)
 - Desligar en `propuesta` con clave → 204 y la madurez baja (O)
 - Desligar en pieza aprobada con clave → 403; con sesión → 204 (B)
-- Borrar un documento elimina sus enlaces (O)
+- Borrar un documento elimina sus enlaces vivos y registra evento con snapshot del recurso (O)
+- Borrar un documento que no es `resource` → 400 aunque exista (B)
+- Ligar y desligar registran evento con snapshot del recurso (O)
 - Borrar un recurso que sostiene una pieza aprobada con clave → 403; con sesión → 204 (B)
 - Leer pieza o documento de otro workspace → 404 (I)
 
 **Lectura:**
 
 - `GET /api/pieces` sirve `maturity` calculada en el servidor para cada pieza (Z, I)
-- `GET /api/pieces/:id` devuelve la pieza con sus documentos ligados, `missing[]` y `maturity` (O)
+- `GET /api/pieces/:id` devuelve la proyección `{ piece, resources, manuscript }` —`manuscript: null` en esta tarea—, `missing[]` y `maturity` (O)
 
 ## Revisión
 

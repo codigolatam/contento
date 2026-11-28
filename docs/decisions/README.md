@@ -32,3 +32,19 @@ Registro de las decisiones de diseño que dan forma al proyecto. Cada decisión 
   - Disparadores: src/web/auth-client.ts, src/web/session.tsx, useSession, signIn, signUp, signOut, /api/auth, cliente de autenticación
   - Resumen: La web consume better-auth solo por su cliente oficial; el atom de sesión compartido reemplaza las consultas por montaje.
   - Estado: Aceptada
+- D007-manuscrito-propiedad-de-la-pieza.md
+  - Disparadores: src/server/schema.ts, manuscrito, manuscript, piece_id, enlace, recursos, pipeline editorial, propuesta 002
+  - Resumen: El manuscrito es propiedad directa y permanente de su pieza —uno-a-uno protegido por el esquema—; la tabla de enlace queda solo para recursos.
+  - Estado: Aceptada
+- D008-evidencia-de-soporte-en-eventos.md
+  - Disparadores: src/server/events.ts, snapshot, soporte, aprobación, rastro, borrado de recursos, eventos, pipeline editorial
+  - Resumen: El evento de aprobación y las mutaciones de soporte llevan snapshot de los recursos; la relación viva puede morir, el rastro no.
+  - Estado: Aceptada
+- D009-eventos-con-workspace-id.md
+  - Disparadores: src/server/events.ts, workspace_id, eventos, auditoría, analítica, tenancy
+  - Resumen: Todo evento registra el workspace en que ocurrió, dimensión directa para análisis y auditoría.
+  - Estado: Aceptada
+- D010-api-proyecta-modelo-editorial.md
+  - Disparadores: src/server/pieces.ts, /api/resources, manuscript, proyección, API, CRUD genérico, pipeline editorial
+  - Resumen: La API pública proyecta el modelo editorial —pieza, recursos, manuscrito— no la tabla interna de documentos.
+  - Estado: Aceptada

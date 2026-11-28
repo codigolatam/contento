@@ -71,8 +71,8 @@ export const mountPipeline = (app: Hono, deps: { db: Db; auth: Auth }) => {
   const { db, auth } = deps;
   app.use("/api/pieces", actorMiddleware(auth, db));
   app.use("/api/pieces/*", actorMiddleware(auth, db));
-  app.use("/api/documents", actorMiddleware(auth, db));
-  app.use("/api/documents/*", actorMiddleware(auth, db));
+  app.use("/api/resources", actorMiddleware(auth, db));
+  app.use("/api/resources/*", actorMiddleware(auth, db));
 
   app.post(
     "/api/pieces",
@@ -133,7 +133,7 @@ export const mountPipeline = (app: Hono, deps: { db: Db; auth: Auth }) => {
   );
 
   app.post(
-    "/api/documents",
+    "/api/resources",
     handle(async (c) => {
       const body = await parseBody(c);
       const { type, title, body: text, pieceIds } = body;
@@ -143,8 +143,8 @@ export const mountPipeline = (app: Hono, deps: { db: Db; auth: Auth }) => {
       if (typeof title !== "string" || title.trim() === "") {
         throw new HttpError(400, "invalid_title");
       }
-      if (body.body !== undefined && typeof body.body !== "string") {
-        throw new HttpError(400, "invalid_field", { field: "body" });
+      if (typeof body.body !== "string" || body.body.trim() === "") {
+        throw new HttpError(400, "invalid_body");
       }
       if (
         pieceIds !== undefined &&
@@ -152,24 +152,28 @@ export const mountPipeline = (app: Hono, deps: { db: Db; auth: Auth }) => {
       ) {
         throw new HttpError(400, "invalid_piece_ids");
       }
-      const row = await createDocument(db, {
-        workspaceId: actor(c).workspaceId,
-        type: "resource",
-        title,
-        body: text as string | undefined,
-        pieceIds: pieceIds as string[] | undefined,
-      });
+      const row = await createDocument(
+        db,
+        {
+          workspaceId: actor(c).workspaceId,
+          type: "resource",
+          title,
+          body: text as string | undefined,
+          pieceIds: pieceIds as string[] | undefined,
+        },
+        actorLabel(actor(c)),
+      );
       return c.json(row, 201);
     }),
   );
 
   app.get(
-    "/api/documents",
+    "/api/resources",
     handle(async (c) => c.json(await listDocuments(db, actor(c).workspaceId, "resource"))),
   );
 
   app.delete(
-    "/api/documents/:id",
+    "/api/resources/:id",
     handle(async (c) => {
       const documentId = param(c, "id");
       await db.transaction(async (tx) => {
@@ -177,7 +181,7 @@ export const mountPipeline = (app: Hono, deps: { db: Db; auth: Auth }) => {
         if (actor(c).kind === "api-key" && linked.some((p) => p.status !== "proposal")) {
           throw new HttpError(403, "forbidden");
         }
-        await deleteDocument(tx, actor(c).workspaceId, documentId);
+        await deleteDocument(tx, actor(c).workspaceId, documentId, actorLabel(actor(c)));
       });
       return c.body(null, 204);
     }),
@@ -195,6 +199,7 @@ export const mountPipeline = (app: Hono, deps: { db: Db; auth: Auth }) => {
         actor(c).workspaceId,
         param(c, "id"),
         body.documentId,
+        actorLabel(actor(c)),
       );
       return c.json(link, 201);
     }),
@@ -209,7 +214,13 @@ export const mountPipeline = (app: Hono, deps: { db: Db; auth: Auth }) => {
         if (target.status !== "proposal" && actor(c).kind === "api-key") {
           throw new HttpError(403, "forbidden");
         }
-        await unlinkDocument(tx, pieceId, param(c, "documentId"));
+        await unlinkDocument(
+          tx,
+          actor(c).workspaceId,
+          pieceId,
+          param(c, "documentId"),
+          actorLabel(actor(c)),
+        );
       });
       return c.body(null, 204);
     }),

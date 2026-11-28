@@ -8,7 +8,7 @@ type Database = ReturnType<typeof createDatabase>;
 const piece = { entityType: "piece", entityId: "piece-1" };
 const draft = { entityType: "draft", entityId: "draft-9" };
 
-const baseEvent = { ...piece, type: "piece.created", actor: "user-ada" };
+const baseEvent = { ...piece, type: "piece.created", actor: "user-ada", workspaceId: "ws-1" };
 
 const eventRows = (database: Database) => database.execute("SELECT * FROM event");
 
@@ -47,6 +47,7 @@ describe("events", () => {
       entityId: piece.entityId,
       type: "piece.created",
       actor: "user-ada",
+      workspaceId: "ws-1",
       data: { title: "Hello" },
     });
     expect(row.occurredAt).toBeInstanceOf(Date);
@@ -58,23 +59,26 @@ describe("events", () => {
 
   it("lists the events of an entity in chronological order and excludes other entities", async () => {
     const first = await recordEvent(database.db, baseEvent);
-    const other = await recordEvent(database.db, { ...draft, type: "draft.saved", actor: "key-1" });
+    const other = await recordEvent(database.db, { ...draft, type: "draft.saved", actor: "key-1", workspaceId: "ws-1" });
     const sameId = await recordEvent(database.db, {
       entityType: "draft",
       entityId: piece.entityId,
       type: "draft.saved",
       actor: "key-1",
+      workspaceId: "ws-1",
     });
     const sameType = await recordEvent(database.db, {
       entityType: piece.entityType,
       entityId: "draft-9",
       type: "piece.renamed",
       actor: "key-1",
+      workspaceId: "ws-1",
     });
     const second = await recordEvent(database.db, {
       ...piece,
       type: "piece.published",
       actor: "key-1",
+      workspaceId: "ws-1",
       data: { channel: "blog" },
     });
 

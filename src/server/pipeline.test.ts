@@ -5,7 +5,7 @@ import { createAuth, mountAuth } from "./auth";
 import { createDatabase } from "./database";
 import { listEvents } from "./events";
 import { mountPipeline } from "./pipeline";
-import { createDocument } from "./pieces";
+import { createDocument, createPiece, updatePieceFields } from "./pieces";
 
 type Database = ReturnType<typeof createDatabase>;
 type Auth = ReturnType<typeof createAuth>;
@@ -105,7 +105,7 @@ const pieceEvents = (database: Database, pieceId: string) =>
 
 const unapplyLatestMigration = (database: Database) =>
   database.execute(
-    `DELETE FROM drizzle.__drizzle_migrations WHERE id = (SELECT MAX(id) FROM drizzle.__drizzle_migrations)`,
+    `DELETE FROM drizzle.__drizzle_migrations WHERE id IN (SELECT id FROM drizzle.__drizzle_migrations ORDER BY id DESC LIMIT 1)`,
   );
 
 const pointerOf = async (database: Database, userId: string) => {
@@ -130,7 +130,7 @@ const completePiece = async (
     auth,
   );
   expect(patched.status).toBe(200);
-  const doc = await post(app, "/api/documents", { title: "source" }, auth);
+  const doc = await post(app, "/api/resources", { title: "source", body: "notes" }, auth);
   const document = (await doc.json()) as { id: string };
   expect(doc.status).toBe(201);
   const linked = await post(app, `/api/pieces/${piece.id}/links`, { documentId: document.id }, auth);
@@ -280,6 +280,8 @@ describe("pipeline api", () => {
 
     it("restores pipeline access for pre-migration accounts via the backfill", async () => {
       const session = await signup(app, owner);
+      const created = await post(app, "/api/pieces", { topic: "topic" }, { cookie: session.cookie });
+      expect(created.status).toBe(201);
       await database.execute(
         `UPDATE "user" SET personal_workspace_id = NULL WHERE id = '${session.userId}'`,
       );
@@ -402,6 +404,7 @@ describe("pipeline api", () => {
       expect(events).toHaveLength(1);
       expect(must(events[0]).type).toBe("piece.created");
       expect(must(events[0]).actor).toBe(`user:${session.userId}`);
+      expect(must(events[0]).workspaceId).toBe(session.workspaceId);
     });
 
     it("rejects creation without a usable topic", async () => {
@@ -492,20 +495,20 @@ describe("pipeline api", () => {
       expect(detail.piece.maturity).toBe(1);
     });
 
-    it("returns the detail with linked documents, maturity and missing requirements", async () => {
+    it("returns the detail with linked resources, maturity and missing requirements", async () => {
       const session = await signup(app, owner);
       const pieceId = await completePiece(app, { cookie: session.cookie });
 
       const res = await get(app, `/api/pieces/${pieceId}`, { cookie: session.cookie });
       const detail = (await res.json()) as {
         piece: { maturity: number; missing: string[]; status: string };
-        documents: { type: string; title: string }[];
+        resources: { type: string; title: string }[];
       };
 
       expect(detail.piece.maturity).toBe(4);
       expect(detail.piece.missing).toEqual([]);
-      expect(detail.documents).toHaveLength(1);
-      expect(must(detail.documents[0]).type).toBe("resource");
+      expect(detail.resources).toHaveLength(1);
+      expect(must(detail.resources[0]).type).toBe("resource");
     });
 
     it("rejects editing frozen fields after approval", async () => {
@@ -631,7 +634,12 @@ describe("pipeline api", () => {
       const events = await pieceEvents(database, pieceId);
       const approved = events.find((event) => event.type === "piece.approved");
       expect(approved?.actor).toBe(`user:${session.userId}`);
-      expect(approved?.data).toMatchObject({ topic: "topic", angle: "angle" });
+      expect(approved?.workspaceId).toBe(session.workspaceId);
+      expect(approved?.data).toMatchObject({
+        topic: "topic",
+        angle: "angle",
+        support: { count: 1, resources: [{ title: "source" }] },
+      });
     });
 
     it("rejects approval from an api key with 403", async () => {
@@ -676,7 +684,7 @@ describe("pipeline api", () => {
 
       const created = await post(
         app,
-        "/api/documents",
+        "/api/resources",
         { title: "Source", body: "notes" },
         { cookie: session.cookie },
       );
@@ -686,7 +694,7 @@ describe("pipeline api", () => {
       expect(doc.type).toBe("resource");
 
       const list = (await (
-        await get(app, "/api/documents", { cookie: session.cookie })
+        await get(app, "/api/resources", { cookie: session.cookie })
       ).json()) as { id: string; pieceIds: string[] }[];
       expect(list).toHaveLength(1);
       expect(must(list[0]).pieceIds).toEqual([]);
@@ -701,21 +709,28 @@ describe("pipeline api", () => {
 
       const res = await post(
         app,
-        "/api/documents",
-        { title: "Shared source", pieceIds: [firstId, secondId] },
+        "/api/resources",
+        { title: "Shared source", body: "notes", pieceIds: [firstId, secondId] },
         { cookie: session.cookie },
       );
       expect(res.status).toBe(201);
 
       const detail = (await (
         await get(app, `/api/pieces/${firstId}`, { cookie: session.cookie })
-      ).json()) as { documents: { title: string }[] };
-      expect(detail.documents).toHaveLength(1);
+      ).json()) as { resources: { title: string }[] };
+      expect(detail.resources).toHaveLength(1);
 
       const listed = (await (
-        await get(app, "/api/documents", { cookie: session.cookie })
+        await get(app, "/api/resources", { cookie: session.cookie })
       ).json()) as { pieceIds: string[] }[];
       expect(must(listed[0]).pieceIds.sort()).toEqual([firstId, secondId].sort());
+
+      for (const pieceId of [firstId, secondId]) {
+        const events = await pieceEvents(database, pieceId);
+        const linked = events.filter((event) => event.type === "piece.resource_linked");
+        expect(linked).toHaveLength(1);
+        expect(must(linked[0]).data).toMatchObject({ resource: { title: "Shared source" } });
+      }
     });
 
     it("rolls back the document when a piece id does not exist", async () => {
@@ -723,20 +738,20 @@ describe("pipeline api", () => {
 
       const res = await post(
         app,
-        "/api/documents",
-        { title: "Orphan", pieceIds: ["missing-piece"] },
+        "/api/resources",
+        { title: "Orphan", body: "notes", pieceIds: ["missing-piece"] },
         { cookie: session.cookie },
       );
 
       expect(res.status).toBe(404);
-      const list = await get(app, "/api/documents", { cookie: session.cookie });
+      const list = await get(app, "/api/resources", { cookie: session.cookie });
       expect(await list.json()).toEqual([]);
     });
 
     it("links an existing resource to a piece", async () => {
       const session = await signup(app, owner);
       const pieceId = await completePiece(app, { cookie: session.cookie });
-      const doc = await post(app, "/api/documents", { title: "extra" }, { cookie: session.cookie });
+      const doc = await post(app, "/api/resources", { title: "extra", body: "notes" }, { cookie: session.cookie });
       const documentId = ((await doc.json()) as { id: string }).id;
 
       const res = await post(
@@ -749,8 +764,13 @@ describe("pipeline api", () => {
       expect(res.status).toBe(201);
       const detail = (await (
         await get(app, `/api/pieces/${pieceId}`, { cookie: session.cookie })
-      ).json()) as { documents: unknown[] };
-      expect(detail.documents).toHaveLength(2);
+      ).json()) as { resources: unknown[] };
+      expect(detail.resources).toHaveLength(2);
+
+      const events = await pieceEvents(database, pieceId);
+      const linked = [...events].reverse().find((event) => event.type === "piece.resource_linked");
+      expect(linked?.actor).toBe(`user:${session.userId}`);
+      expect(linked?.data).toMatchObject({ resource: { id: documentId, title: "extra" } });
 
       const listed = (await (
         await get(app, "/api/pieces", { cookie: session.cookie })
@@ -774,11 +794,11 @@ describe("pipeline api", () => {
       const session = await signup(app, owner);
       const foreign = await signup(app, other);
       const pieceId = await completePiece(app, { cookie: session.cookie });
-      const foreignDoc = await post(app, "/api/documents", { title: "foreign" }, {
+      const foreignDoc = await post(app, "/api/resources", { title: "foreign", body: "notes" }, {
         cookie: foreign.cookie,
       });
       const foreignDocId = ((await foreignDoc.json()) as { id: string }).id;
-      const ownDoc = await post(app, "/api/documents", { title: "own" }, {
+      const ownDoc = await post(app, "/api/resources", { title: "own", body: "notes" }, {
         cookie: session.cookie,
       });
       const ownDocId = ((await ownDoc.json()) as { id: string }).id;
@@ -797,21 +817,45 @@ describe("pipeline api", () => {
     it("rejects linking a document that is not a resource", async () => {
       const session = await signup(app, owner);
       const pieceId = await completePiece(app, { cookie: session.cookie });
-      const draft = await createDocument(database.db, {
-        workspaceId: session.workspaceId,
-        type: "draft",
-        title: "draft",
-      });
+      const manuscript = await createDocument(
+        database.db,
+        {
+          workspaceId: session.workspaceId,
+          type: "manuscript",
+          title: "manuscript",
+        },
+        "user:x",
+      );
 
       const res = await post(
         app,
         `/api/pieces/${pieceId}/links`,
-        { documentId: draft.id },
+        { documentId: manuscript.id },
         { cookie: session.cookie },
       );
 
       expect(res.status).toBe(400);
       expect(await res.json()).toEqual({ error: "only_resources_linkable" });
+    });
+
+    it("does not duplicate the event when linking the same resource twice", async () => {
+      const session = await signup(app, owner);
+      const pieceId = await completePiece(app, { cookie: session.cookie });
+      const doc = await post(app, "/api/resources", { title: "extra", body: "notes" }, { cookie: session.cookie });
+      const documentId = ((await doc.json()) as { id: string }).id;
+
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const res = await post(app, `/api/pieces/${pieceId}/links`, { documentId }, { cookie: session.cookie });
+        expect(res.status).toBe(201);
+      }
+
+      const events = await pieceEvents(database, pieceId);
+      const linked = events.filter(
+        (event) =>
+          event.type === "piece.resource_linked" &&
+          (event.data as { resource?: { id?: string } }).resource?.id === documentId,
+      );
+      expect(linked).toHaveLength(1);
     });
 
     it("unlinks a resource from a proposal piece with an api key", async () => {
@@ -820,14 +864,18 @@ describe("pipeline api", () => {
       const pieceId = await completePiece(app, { apiKey: key.key });
       const detail = (await (
         await get(app, `/api/pieces/${pieceId}`, { apiKey: key.key })
-      ).json()) as { documents: { id: string }[] };
-      const documentId = must(detail.documents[0]).id;
+      ).json()) as { resources: { id: string }[] };
+      const documentId = must(detail.resources[0]).id;
 
       const res = await request(app, "DELETE", `/api/pieces/${pieceId}/links/${documentId}`, {
         apiKey: key.key,
       });
 
       expect(res.status).toBe(204);
+      const events = await pieceEvents(database, pieceId);
+      const unlinked = events.find((event) => event.type === "piece.resource_unlinked");
+      expect(unlinked?.actor).toBe(`api-key:${key.id}`);
+      expect(unlinked?.data).toMatchObject({ resource: { id: documentId, title: "source" } });
       const after = (await (
         await get(app, `/api/pieces/${pieceId}`, { apiKey: key.key })
       ).json()) as { piece: { maturity: number } };
@@ -840,8 +888,8 @@ describe("pipeline api", () => {
       const pieceId = await completePiece(app, { cookie: session.cookie });
       const detail = (await (
         await get(app, `/api/pieces/${pieceId}`, { cookie: session.cookie })
-      ).json()) as { documents: { id: string }[] };
-      const documentId = must(detail.documents[0]).id;
+      ).json()) as { resources: { id: string }[] };
+      const documentId = must(detail.resources[0]).id;
       await post(app, `/api/pieces/${pieceId}/approve`, {}, { cookie: session.cookie });
 
       const byKey = await request(app, "DELETE", `/api/pieces/${pieceId}/links/${documentId}`, {
@@ -879,16 +927,58 @@ describe("pipeline api", () => {
       const pieceId = await completePiece(app, { cookie: session.cookie });
       const detail = (await (
         await get(app, `/api/pieces/${pieceId}`, { cookie: session.cookie })
-      ).json()) as { documents: { id: string }[] };
-      const documentId = must(detail.documents[0]).id;
+      ).json()) as { resources: { id: string }[] };
+      const documentId = must(detail.resources[0]).id;
 
-      const res = await del(app, `/api/documents/${documentId}`, { cookie: session.cookie });
+      const res = await del(app, `/api/resources/${documentId}`, { cookie: session.cookie });
       expect(res.status).toBe(204);
 
       const after = (await (
         await get(app, `/api/pieces/${pieceId}`, { cookie: session.cookie })
-      ).json()) as { documents: unknown[] };
-      expect(after.documents).toEqual([]);
+      ).json()) as { resources: unknown[] };
+      expect(after.resources).toEqual([]);
+
+      const events = await pieceEvents(database, pieceId);
+      const deleted = events.find((event) => event.type === "piece.resource_deleted");
+      expect(deleted?.actor).toBe(`user:${session.userId}`);
+      expect(deleted?.data).toMatchObject({ resource: { id: documentId, title: "source" } });
+
+      const documentEvents = await listEvents(database.db, { entityType: "document", entityId: documentId });
+      expect(documentEvents).toHaveLength(1);
+      expect(must(documentEvents[0]).type).toBe("document.deleted");
+      expect(must(documentEvents[0]).data).toMatchObject({ resource: { title: "source" } });
+    });
+
+    it("records the deletion of a loose resource on the document itself", async () => {
+      const session = await signup(app, owner);
+      const doc = await post(app, "/api/resources", { title: "loose", body: "notes" }, { cookie: session.cookie });
+      const documentId = ((await doc.json()) as { id: string }).id;
+
+      const res = await del(app, `/api/resources/${documentId}`, { cookie: session.cookie });
+      expect(res.status).toBe(204);
+
+      const documentEvents = await listEvents(database.db, { entityType: "document", entityId: documentId });
+      expect(documentEvents).toHaveLength(1);
+      expect(must(documentEvents[0]).type).toBe("document.deleted");
+    });
+
+    it("returns 404 deleting a manuscript", async () => {
+      const session = await signup(app, owner);
+      const manuscript = await createDocument(
+        database.db,
+        {
+          workspaceId: session.workspaceId,
+          type: "manuscript",
+          title: "manuscript",
+        },
+        "user:x",
+      );
+
+      const res = await del(app, `/api/resources/${manuscript.id}`, { cookie: session.cookie });
+
+      expect(res.status).toBe(404);
+      const stillThere = await database.db.query.document.findFirst();
+      expect(stillThere).toBeDefined();
     });
 
     it("forbids deleting support of an approved piece with an api key but allows session", async () => {
@@ -897,14 +987,14 @@ describe("pipeline api", () => {
       const pieceId = await completePiece(app, { cookie: session.cookie });
       const detail = (await (
         await get(app, `/api/pieces/${pieceId}`, { cookie: session.cookie })
-      ).json()) as { documents: { id: string }[] };
-      const documentId = must(detail.documents[0]).id;
+      ).json()) as { resources: { id: string }[] };
+      const documentId = must(detail.resources[0]).id;
       await post(app, `/api/pieces/${pieceId}/approve`, {}, { cookie: session.cookie });
 
-      const byKey = await del(app, `/api/documents/${documentId}`, { apiKey: key.key });
+      const byKey = await del(app, `/api/resources/${documentId}`, { apiKey: key.key });
       expect(byKey.status).toBe(403);
 
-      const bySession = await del(app, `/api/documents/${documentId}`, { cookie: session.cookie });
+      const bySession = await del(app, `/api/resources/${documentId}`, { cookie: session.cookie });
       expect(bySession.status).toBe(204);
     });
 
@@ -914,30 +1004,30 @@ describe("pipeline api", () => {
       const pieceId = await completePiece(app, { apiKey: key.key });
       const detail = (await (
         await get(app, `/api/pieces/${pieceId}`, { apiKey: key.key })
-      ).json()) as { documents: { id: string }[] };
-      const documentId = must(detail.documents[0]).id;
+      ).json()) as { resources: { id: string }[] };
+      const documentId = must(detail.resources[0]).id;
 
-      const res = await del(app, `/api/documents/${documentId}`, { apiKey: key.key });
+      const res = await del(app, `/api/resources/${documentId}`, { apiKey: key.key });
 
       expect(res.status).toBe(204);
       const after = (await (
         await get(app, `/api/pieces/${pieceId}`, { apiKey: key.key })
-      ).json()) as { documents: unknown[] };
-      expect(after.documents).toEqual([]);
+      ).json()) as { resources: unknown[] };
+      expect(after.resources).toEqual([]);
     });
 
     it("returns 404 deleting a document of another workspace or a missing one", async () => {
       const session = await signup(app, owner);
       const foreign = await signup(app, other);
-      const doc = await post(app, "/api/documents", { title: "mine" }, { cookie: session.cookie });
+      const doc = await post(app, "/api/resources", { title: "mine", body: "notes" }, { cookie: session.cookie });
       const documentId = ((await doc.json()) as { id: string }).id;
 
-      const foreignAttempt = await del(app, `/api/documents/${documentId}`, {
+      const foreignAttempt = await del(app, `/api/resources/${documentId}`, {
         cookie: foreign.cookie,
       });
       expect(foreignAttempt.status).toBe(404);
 
-      const missing = await del(app, "/api/documents/nope", { cookie: session.cookie });
+      const missing = await del(app, "/api/resources/nope", { cookie: session.cookie });
       expect(missing.status).toBe(404);
     });
   });
@@ -947,20 +1037,80 @@ describe("pipeline api", () => {
       const session = await signup(app, owner);
 
       const cases: Record<string, unknown>[] = [
-        { title: "x", type: "draft" },
+        { title: "x", type: "manuscript" },
         { title: "x", type: 7 },
         { type: "resource" },
         { title: "" },
         { title: "   " },
         { title: 9 },
+        { title: "x" },
+        { title: "x", body: "" },
+        { title: "x", body: "   " },
         { title: "x", body: 5 },
-        { title: "x", pieceIds: "nope" },
-        { title: "x", pieceIds: [1] },
+        { title: "x", body: "notes", pieceIds: "nope" },
+        { title: "x", body: "notes", pieceIds: [1] },
       ];
       for (const body of cases) {
-        const res = await post(app, "/api/documents", body, { cookie: session.cookie });
+        const res = await post(app, "/api/resources", body, { cookie: session.cookie });
         expect(res.status).toBe(400);
       }
+    });
+  });
+
+  describe("domain validation", () => {
+    it("rejects empty identity fields below the HTTP boundary", async () => {
+      const session = await signup(app, owner);
+
+      await expect(
+        createPiece(database.db, { workspaceId: session.workspaceId, topic: "   " }, "user:x"),
+      ).rejects.toMatchObject({ status: 400, error: "invalid_topic" });
+
+      const piece = await createPiece(
+        database.db,
+        { workspaceId: session.workspaceId, topic: "topic" },
+        "user:x",
+      );
+      await expect(
+        updatePieceFields(database.db, session.workspaceId, piece.id, { topic: "  " }),
+      ).rejects.toMatchObject({ status: 400, error: "invalid_topic" });
+
+      await expect(
+        createDocument(
+          database.db,
+          {
+            workspaceId: session.workspaceId,
+            type: "resource",
+            title: "   ",
+            body: "notes",
+          },
+          "user:x",
+        ),
+      ).rejects.toMatchObject({ status: 400, error: "invalid_title" });
+
+      await expect(
+        createDocument(
+          database.db,
+          {
+            workspaceId: session.workspaceId,
+            type: "resource",
+            title: "source",
+          },
+          "user:x",
+        ),
+      ).rejects.toMatchObject({ status: 400, error: "invalid_body" });
+
+      await expect(
+        createDocument(
+          database.db,
+          {
+            workspaceId: session.workspaceId,
+            type: "manuscript",
+            title: "manuscript",
+            pieceIds: [piece.id],
+          },
+          "user:x",
+        ),
+      ).rejects.toMatchObject({ status: 400, error: "only_resources_linkable" });
     });
   });
 

@@ -1,5 +1,5 @@
 {
-  "id": "4e567480-2202-46b9-bd6e-c50a35cced03",
+  "id": "2ff13adc-a94f-453e-8f61-963a216108c4",
   "prevId": "e599b725-a594-4c31-a268-93a25a13f6a6",
   "version": "7",
   "dialect": "postgresql",
@@ -364,6 +364,12 @@
           "notNull": true,
           "default": false
         },
+        "piece_id": {
+          "name": "piece_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp",
@@ -400,6 +406,37 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "document_piece_idx": {
+          "name": "document_piece_idx",
+          "columns": [
+            {
+              "expression": "piece_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "document_manuscript_piece_unique": {
+          "name": "document_manuscript_piece_unique",
+          "columns": [
+            {
+              "expression": "piece_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "type = 'manuscript'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -409,6 +446,19 @@
           "tableTo": "organization",
           "columnsFrom": [
             "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "document_piece_id_piece_id_fk": {
+          "name": "document_piece_id_piece_id_fk",
+          "tableFrom": "document",
+          "tableTo": "piece",
+          "columnsFrom": [
+            "piece_id"
           ],
           "columnsTo": [
             "id"
@@ -457,6 +507,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "occurred_at": {
           "name": "occurred_at",
           "type": "timestamp",
@@ -484,6 +540,21 @@
             },
             {
               "expression": "entity_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "event_workspace_idx": {
+          "name": "event_workspace_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -1116,6 +1187,12 @@
         },
         "image": {
           "name": "image",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "personal_workspace_id": {
+          "name": "personal_workspace_id",
           "type": "text",
           "primaryKey": false,
           "notNull": false

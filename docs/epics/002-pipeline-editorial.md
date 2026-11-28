@@ -73,8 +73,8 @@ permite reconstruir por qué la pieza avanzó, se frenó o murió.
     directa, uno-a-uno y está protegida por el esquema —no es
     una fila más de la tabla de enlace—, nace en
     `empezar_redaccion`, nunca puede desligarse y se archiva con
-    la pieza al descartarla. La tabla de enlace pieza↔documento queda solo
-    para recursos, que sí son compartibles.
+    la pieza al descartarla. La tabla de enlace pieza↔documento
+    queda solo para recursos, que sí son compartibles.
   - El título del manuscrito nace copiando el tema de la pieza y
     se mantiene sincronizado: cambiar uno cambia el otro.
   - El enum de estados incluye `descartada` desde el principio.

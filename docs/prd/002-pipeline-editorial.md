@@ -32,8 +32,8 @@ máquina prepara y escribe, la persona decide y retira—.
   servidor verifica los cuatro requisitos, congela tema, pregunta
   y ángulo, y el evento guarda un snapshot del soporte —ids,
   títulos y número de recursos— como evidencia de por qué avanzó.
-  - Borde: una clave de API recibe `403` — solo personas
-    aprueban.
+  - Borde: una clave de API recibe `403` —solo personas
+    aprueban—.
 - **CU-4 — Escribir el borrador:** cualquier actor inicia la
   redacción —se crea el `manuscrito` de la pieza, relación
   directa uno-a-uno y permanente— y escribe junto a la ficha
@@ -55,13 +55,14 @@ máquina prepara y escribe, la persona decide y retira—.
 - **CU-7 — Reabrir una pieza lista:** un miembro con sesión
   devuelve una `lista` a `en redacción` con su motivo; el
   manuscrito se descongela para correcciones.
-  - Variante: reencuadrar una `lista` exige los dos gestos —
-    reabrir y retroceder—, cada uno con su motivo.
+  - Variante: reencuadrar una `lista` exige los dos gestos
+    —reabrir y retroceder—, cada uno con su motivo.
 - **CU-8 — Descartar una pieza:** un miembro con sesión descarta
   desde cualquier estado con su motivo; es terminal y
   totalmente inmutable —ni campos, ni relaciones, ni manuscrito
-  admiten mutación—. La pieza sale del kanban junto a su manuscrito y
-  queda consultable en la vista de archivo con su rastro. Los
+  admiten mutación—. La pieza sale del kanban junto a su
+  manuscrito y queda consultable en la vista de archivo con su
+  rastro. Los
   recursos ligados sobreviven en el workspace y la relación queda
   como parte del rastro; si el recurso se borra después, el
   rastro sobrevive en los eventos con snapshot.

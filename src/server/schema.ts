@@ -8,6 +8,7 @@ import {
   bigserial,
   jsonb,
   index,
+  uniqueIndex,
   primaryKey,
 } from "drizzle-orm/pg-core";
 
@@ -177,10 +178,14 @@ export const event = pgTable(
     entityId: text("entity_id").notNull(),
     type: text("type").notNull(),
     actor: text("actor").notNull(),
+    workspaceId: text("workspace_id").notNull(),
     occurredAt: timestamp("occurred_at").defaultNow().notNull(),
     data: jsonb("data").notNull().default(sql`'{}'::jsonb`),
   },
-  (table) => [index("event_entity_idx").on(table.entityType, table.entityId)],
+  (table) => [
+    index("event_entity_idx").on(table.entityType, table.entityId),
+    index("event_workspace_idx").on(table.workspaceId),
+  ],
 );
 
 export const piece = pgTable(
@@ -215,13 +220,20 @@ export const document = pgTable(
     title: text("title").notNull(),
     body: text("body"),
     frozen: boolean("frozen").default(false).notNull(),
+    pieceId: text("piece_id").references(() => piece.id, { onDelete: "cascade" }),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")
       .defaultNow()
       .$onUpdate(() => /* @__PURE__ */ new Date())
       .notNull(),
   },
-  (table) => [index("document_workspace_type_idx").on(table.workspaceId, table.type)],
+  (table) => [
+    index("document_workspace_type_idx").on(table.workspaceId, table.type),
+    index("document_piece_idx").on(table.pieceId),
+    uniqueIndex("document_manuscript_piece_unique")
+      .on(table.pieceId)
+      .where(sql`type = 'manuscript'`),
+  ],
 );
 
 export const pieceDocument = pgTable(

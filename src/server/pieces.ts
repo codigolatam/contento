@@ -18,7 +18,7 @@ export const PIECE_STATUSES = [
 ] as const;
 export type PieceStatus = (typeof PIECE_STATUSES)[number];
 
-export const DOCUMENT_TYPES = ["resource", "draft"] as const;
+export const DOCUMENT_TYPES = ["resource", "manuscript"] as const;
 export type DocumentType = (typeof DOCUMENT_TYPES)[number];
 
 interface RequirementContext {
@@ -84,6 +84,19 @@ export const findPiece = (db: DbHandle, workspaceId: string, pieceId: string) =>
 export const lockPiece = (db: DbHandle, workspaceId: string, pieceId: string) =>
   requirePiece(pieceById(db, workspaceId, pieceId).for("update"));
 
+const resourceSnapshot = (row: { id: string; title: string }) => ({
+  id: row.id,
+  title: row.title,
+});
+
+const supportResources = (db: DbHandle, pieceId: string) =>
+  db
+    .select({ id: document.id, title: document.title })
+    .from(pieceDocument)
+    .innerJoin(document, eq(pieceDocument.documentId, document.id))
+    .where(and(eq(pieceDocument.pieceId, pieceId), eq(document.type, "resource")))
+    .orderBy(asc(document.createdAt), asc(document.id));
+
 const supportCount = async (db: DbHandle, pieceId: string) => {
   const rows = await db
     .select({ documentId: pieceDocument.documentId })
@@ -107,6 +120,7 @@ export const createPiece = async (
   actor: string,
 ) =>
   db.transaction(async (tx) => {
+    if (input.topic.trim() === "") throw new HttpError(400, "invalid_topic");
     const [row] = await tx
       .insert(piece)
       .values({
@@ -122,6 +136,7 @@ export const createPiece = async (
       entityId: row.id,
       type: "piece.created",
       actor,
+      workspaceId: input.workspaceId,
       data: { status: row.status },
     });
     return row;
@@ -155,12 +170,20 @@ export const getPiece = async (db: DbHandle, workspaceId: string, pieceId: strin
     .select({ document })
     .from(pieceDocument)
     .innerJoin(document, eq(pieceDocument.documentId, document.id))
-    .where(eq(pieceDocument.pieceId, row.id));
-  const linked = documents.map((entry) => entry.document);
+    .where(eq(pieceDocument.pieceId, row.id))
+    .orderBy(asc(document.createdAt), asc(document.id));
+  const resources = documents
+    .map((entry) => entry.document)
+    .filter((entry) => entry.type === "resource");
+  const [manuscriptRow] = await db
+    .select()
+    .from(document)
+    .where(and(eq(document.pieceId, row.id), eq(document.type, "manuscript")));
   const support = await supportCount(db, row.id);
   return {
     piece: { ...row, maturity: maturityOf(row, support), missing: missingRequirements(row, support) },
-    documents: linked,
+    resources,
+    manuscript: manuscriptRow ?? null,
   };
 };
 
@@ -174,6 +197,9 @@ export const updatePieceFields = async (
     const existing = await lockPiece(tx, workspaceId, pieceId);
     if (existing.fieldsFrozen) throw new HttpError(409, "fields_frozen");
     const updates = cleanFields(fields);
+    if (updates.topic?.trim() === "") {
+      throw new HttpError(400, "invalid_topic");
+    }
     if (Object.keys(updates).length === 0) return existing;
     const [row] = await tx
       .update(piece)
@@ -190,7 +216,8 @@ export const approvePiece = async (db: Db, workspaceId: string, pieceId: string,
     if (existing.status !== "proposal") {
       throw new HttpError(409, "invalid_transition", { from: existing.status });
     }
-    const missing = missingRequirements(existing, await supportCount(tx, existing.id));
+    const support = await supportResources(tx, existing.id);
+    const missing = missingRequirements(existing, support.length);
     if (missing.length > 0) {
       throw new HttpError(409, "requirements_missing", { missing });
     }
@@ -205,10 +232,15 @@ export const approvePiece = async (db: Db, workspaceId: string, pieceId: string,
       entityId: row.id,
       type: "piece.approved",
       actor,
+      workspaceId,
       data: {
         topic: existing.topic,
         readerQuestion: existing.readerQuestion,
         angle: existing.angle,
+        support: {
+          count: support.length,
+          resources: support.map(resourceSnapshot),
+        },
       },
     });
     return row;
@@ -223,8 +255,16 @@ export const createDocument = async (
     body?: string;
     pieceIds?: string[];
   },
+  actor: string,
 ) =>
   db.transaction(async (tx) => {
+    if (input.title.trim() === "") throw new HttpError(400, "invalid_title");
+    if (input.type === "resource" && !cleanField(input.body)) {
+      throw new HttpError(400, "invalid_body");
+    }
+    if (input.type !== "resource" && (input.pieceIds ?? []).length > 0) {
+      throw new HttpError(400, "only_resources_linkable");
+    }
     const [row] = await tx
       .insert(document)
       .values({
@@ -236,7 +276,7 @@ export const createDocument = async (
       })
       .returning();
     assert(row !== undefined);
-    for (const pieceId of [...(input.pieceIds ?? [])].sort()) {
+    for (const pieceId of [...new Set(input.pieceIds ?? [])].sort()) {
       const target = await tx
         .select({ id: piece.id })
         .from(piece)
@@ -246,6 +286,14 @@ export const createDocument = async (
         .insert(pieceDocument)
         .values({ pieceId, documentId: row.id })
         .onConflictDoNothing();
+      await recordEvent(tx, {
+        entityType: "piece",
+        entityId: pieceId,
+        type: "piece.resource_linked",
+        actor,
+        workspaceId: input.workspaceId,
+        data: { resource: resourceSnapshot(row) },
+      });
     }
     return row;
   });
@@ -288,8 +336,41 @@ export const lockDocumentPieces = (db: DbHandle, workspaceId: string, documentId
     .orderBy(asc(piece.id))
     .for("update");
 
-export const deleteDocument = async (db: DbHandle, workspaceId: string, documentId: string) => {
-  const existing = await findDocument(db, workspaceId, documentId);
+export const deleteDocument = async (
+  db: DbHandle,
+  workspaceId: string,
+  documentId: string,
+  actor: string,
+) => {
+  const [existing] = await db
+    .select()
+    .from(document)
+    .where(and(eq(document.id, documentId), eq(document.workspaceId, workspaceId)))
+    .for("update");
+  if (existing?.type !== "resource") throw new HttpError(404, "document_not_found");
+  const linked = await db
+    .select({ pieceId: pieceDocument.pieceId })
+    .from(pieceDocument)
+    .where(eq(pieceDocument.documentId, existing.id))
+    .orderBy(asc(pieceDocument.pieceId));
+  for (const { pieceId } of linked) {
+    await recordEvent(db, {
+      entityType: "piece",
+      entityId: pieceId,
+      type: "piece.resource_deleted",
+      actor,
+      workspaceId,
+      data: { resource: resourceSnapshot(existing) },
+    });
+  }
+  await recordEvent(db, {
+    entityType: "document",
+    entityId: existing.id,
+    type: "document.deleted",
+    actor,
+    workspaceId,
+    data: { resource: resourceSnapshot(existing) },
+  });
   await db.delete(document).where(eq(document.id, existing.id));
   return existing;
 };
@@ -299,6 +380,7 @@ export const linkDocument = async (
   workspaceId: string,
   pieceId: string,
   documentId: string,
+  actor: string,
 ) =>
   db.transaction(async (tx) => {
     await findPiece(tx, workspaceId, pieceId);
@@ -306,15 +388,43 @@ export const linkDocument = async (
     if (target.type !== "resource") {
       throw new HttpError(400, "only_resources_linkable");
     }
-    await tx
+    const inserted = await tx
       .insert(pieceDocument)
       .values({ pieceId, documentId })
-      .onConflictDoNothing();
+      .onConflictDoNothing()
+      .returning();
+    if (inserted.length > 0) {
+      await recordEvent(tx, {
+        entityType: "piece",
+        entityId: pieceId,
+        type: "piece.resource_linked",
+        actor,
+        workspaceId,
+        data: { resource: resourceSnapshot(target) },
+      });
+    }
     return { pieceId, documentId };
   });
 
-export const unlinkDocument = async (db: DbHandle, pieceId: string, documentId: string) => {
-  await db
+export const unlinkDocument = async (
+  db: DbHandle,
+  workspaceId: string,
+  pieceId: string,
+  documentId: string,
+  actor: string,
+) => {
+  const removed = await db
     .delete(pieceDocument)
-    .where(and(eq(pieceDocument.pieceId, pieceId), eq(pieceDocument.documentId, documentId)));
+    .where(and(eq(pieceDocument.pieceId, pieceId), eq(pieceDocument.documentId, documentId)))
+    .returning();
+  if (removed.length === 0) return;
+  const target = await findDocument(db, workspaceId, documentId);
+  await recordEvent(db, {
+    entityType: "piece",
+    entityId: pieceId,
+    type: "piece.resource_unlinked",
+    actor,
+    workspaceId,
+    data: { resource: resourceSnapshot(target) },
+  });
 };

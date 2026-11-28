@@ -14,7 +14,7 @@ La primera superficie con datos de la aplicación: el kanban con
 las cuatro columnas y «Nueva pieza», y la ficha que en
 `propuesta` es la pantalla de maduración —los tres campos
 editables, ligar recursos y el botón «Aprobar» con la enumeración
-de faltantes—. Establece el patrón de data-fetching que
+de faltantes—. Establece el patrón de obtención de datos que
 reutilizarán las vistas posteriores y declara el workspace activo
 en la interfaz.
 
@@ -34,7 +34,8 @@ en la interfaz.
 
 - Workspace activo en la interfaz: las vistas saben qué workspace
   muestran y lo muestran siempre en el header —si la sesión cae
-  al personal por fallback, se ve claramente que es el personal—. Requiere que el servidor exponga el workspace
+  al personal por fallback, se ve claramente que es el
+  personal—. Requiere que el servidor exponga el workspace
   efectivamente resuelto —completarlo aquí si 010 no lo hace—.
 - Kanban con las cuatro columnas —la última nombrada «lista para
   exportar»—, acción «Nueva pieza» que pide el tema provisional y
@@ -50,7 +51,7 @@ en la interfaz.
 - Los faltantes se presentan en español —«pregunta del lector»,
   «ángulo», «soporte»—; los códigos máquina de la API no se
   muestran tal cual.
-- Patrón de data-fetching reutilizable (es el primer fetch de la
+- Patrón de obtención de datos reutilizable (es el primer fetch de la
   aplicación).
 
 ## Criterios de calidad

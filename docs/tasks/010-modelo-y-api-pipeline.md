@@ -144,14 +144,14 @@ El servidor es Hono con rutas montadas sobre la app (`mountAuth` es el patrón: 
 
 Decisiones transversales del plan:
 
-- **Vocabulario en inglés, dominio en español:** estados `proposal`, `idea_approved`, `drafting`, `ready`, `discarded`; tipos `resource`, `manuscript` (abierto a `brief`, `style_guide` sin migración — columna `text` + unión en código). El tipo declara función, no fase: el texto de la pieza es `manuscript` en escritura y aprobado; la fase la llevan `frozen` y el estado. Eventos `piece.created`, `piece.approved`, `piece.support_linked`, `piece.support_unlinked`, `piece.support_deleted`. La UI traduce a las etiquetas del PRD.
+- **Vocabulario en inglés, dominio en español:** estados `proposal`, `idea_approved`, `drafting`, `ready`, `discarded`; tipos `resource`, `manuscript` (abierto a `brief`, `style_guide` sin migración —columna `text` + unión en código—). El tipo declara función, no fase: el texto de la pieza es `manuscript` en escritura y aprobado; la fase la llevan `frozen` y el estado. Eventos `piece.created`, `piece.approved`, `piece.resource_linked`, `piece.resource_unlinked`, `piece.resource_deleted`, `document.deleted`. La UI traduce a las etiquetas del PRD.
 - **El manuscrito es propiedad de la pieza, no una fila del enlace:** `piece_document` queda solo para recursos —asociación muchos-a-muchos compartible—; el manuscrito referencia directamente a su pieza (`document.piece_id`, uno-a-uno protegido con unique parcial, permanente, nunca desligable). La columna se crea en esta migración; se puebla en 011 al implementar `empezar_redaccion`.
 - **Requisitos como lista declarativa:** `REQUIREMENTS` en código — cada entrada declara cómo se satisface; `n/4` y `missing[]` se derivan. Un quinto requisito futuro es una entrada, no una migración. La madurez es medida de preparación para la puerta: la muestran las tarjetas en `proposal`.
 - **Congelación con evidencia:** `fields_frozen` booleano (012 lo descongela); el evento `piece.approved` lleva en `data` el snapshot de los campos aprobados **y del soporte** —ids, títulos y número de recursos—: la evidencia de por qué avanzó no depende de que los recursos sigan existiendo o ligados.
 - **Estado en tablas, historia en eventos:** `piece`/`document` no llevan `created_by`; la autoría vive en `event.actor` con formato `user:{id}`/`api-key:{id}` del que `actor.ts` es el único dueño. Los eventos llevan `workspace_id` para análisis posterior y auditoría del workspace; ligar, desligar y borrar recursos registran evento con snapshot del recurso.
 
 - [x] Esquema `piece`, `document` y `piece_document` + migración generada con drizzle-kit
-  - Aporta: persiste el modelo del pipeline; `PIECE_STATUSES` completo desde el inicio (incluida `discarded`, inalcanzable) y `DOCUMENT_TYPES` extensible sin migración; `piece_document` es el único mecanismo de vínculo pieza↔documento, uniforme para recurso, borrador y brief futuros.
+  - Aporta: persiste el modelo del pipeline; `PIECE_STATUSES` completo desde el inicio (incluida `discarded`, inalcanzable) y `DOCUMENT_TYPES` extensible sin migración; `piece_document` es el mecanismo de vínculo pieza↔recurso —solo recursos, abierto a `brief` futuros—; el manuscrito se liga a su pieza por `document.piece_id`, no por el enlace.
   - Contexto: `piece` lleva `workspace_id`, `status`, `topic`, `reader_question`, `angle`, `fields_frozen` y timestamps, con índice `(workspace_id, status)`; `document` lleva `workspace_id`, `type`, `title`, `body`, `frozen`, `piece_id` nullable —solo manuscritos— y timestamps, con índice `(workspace_id, type)` y unique parcial de un manuscrito por pieza; `piece_document` es PK `(piece_id, document_id)` con `created_at` e índice en `document_id` para «piezas que sostiene este recurso» —solo recursos—; nombres en inglés, FKs con `onDelete: cascade`. `event` gana `workspace_id` en la misma migración.
 - [x] `src/server/actor.ts`: resolución de actor y guard de sesión
   - Aporta: la frontera sesión/clave y el tenant se deciden en un solo lugar; todas las rutas de dominio heredan actor + workspace y el `403` a clave es reusable.
@@ -207,9 +207,9 @@ Decisiones transversales del plan:
 - Ligar un documento de otro workspace → 404 (B, tenant)
 - Desligar en `propuesta` con clave → 204 y la madurez baja (O)
 - Desligar en pieza aprobada con clave → 403; con sesión → 204 (B)
-- Borrar un documento elimina sus enlaces vivos y registra evento con snapshot del recurso (O)
-- Borrar un documento que no es `resource` → 400 aunque exista (B)
-- Ligar y desligar registran evento con snapshot del recurso (O)
+- Borrar un documento elimina sus enlaces vivos y registra `piece.resource_deleted` por pieza ligada y `document.deleted` en el propio recurso, con snapshot (O)
+- Borrar un documento que no es `resource` → 404 aunque exista (B)
+- Ligar —incluido el nacimiento ligado— y desligar registran evento con snapshot del recurso (O)
 - Borrar un recurso que sostiene una pieza aprobada con clave → 403; con sesión → 204 (B)
 - Leer pieza o documento de otro workspace → 404 (I)
 

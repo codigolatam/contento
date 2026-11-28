@@ -13,7 +13,7 @@ desarrollo
 El segundo corte: completar el pipeline hacia adelante. «Empezar
 redacción» crea —o retoma— el `manuscrito` de la pieza, el editor
 lo escribe junto a la ficha congelada y «Aprobar borrador» lo
-congela materializando `lista`, lista para exportar.
+congela materializando `lista` —«lista para exportar»—.
 
 ## Dependencias
 

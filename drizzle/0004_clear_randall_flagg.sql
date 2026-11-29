@@ -29,7 +29,10 @@ CREATE TABLE IF NOT EXISTS "piece_document" (
 	CONSTRAINT "piece_document_piece_id_document_id_pk" PRIMARY KEY("piece_id","document_id")
 );
 --> statement-breakpoint
+ALTER TABLE "document" ADD COLUMN IF NOT EXISTS "piece_id" text;--> statement-breakpoint
+ALTER TABLE "document" DROP COLUMN IF EXISTS "link";--> statement-breakpoint
 ALTER TABLE "event" ADD COLUMN IF NOT EXISTS "workspace_id" text;--> statement-breakpoint
+ALTER TABLE "event" ALTER COLUMN "occurred_at" SET DEFAULT clock_timestamp();--> statement-breakpoint
 ALTER TABLE "user" ADD COLUMN IF NOT EXISTS "personal_workspace_id" text;--> statement-breakpoint
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'document_workspace_id_organization_id_fk') THEN
@@ -54,6 +57,11 @@ END $$;--> statement-breakpoint
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'piece_document_document_id_document_id_fk') THEN
     ALTER TABLE "piece_document" ADD CONSTRAINT "piece_document_document_id_document_id_fk" FOREIGN KEY ("document_id") REFERENCES "public"."document"("id") ON DELETE cascade ON UPDATE no action;
+  END IF;
+END $$;--> statement-breakpoint
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'document_manuscript_requires_piece') THEN
+    ALTER TABLE "document" ADD CONSTRAINT "document_manuscript_requires_piece" CHECK ("type" <> 'manuscript' OR "piece_id" IS NOT NULL);
   END IF;
 END $$;--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "document_workspace_type_idx" ON "document" USING btree ("workspace_id","type");--> statement-breakpoint

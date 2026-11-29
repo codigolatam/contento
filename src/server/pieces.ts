@@ -250,7 +250,6 @@ export const createDocument = async (
   db: Db,
   input: {
     workspaceId: string;
-    type: DocumentType;
     title: string;
     body?: string;
     pieceIds?: string[];
@@ -259,18 +258,15 @@ export const createDocument = async (
 ) =>
   db.transaction(async (tx) => {
     if (input.title.trim() === "") throw new HttpError(400, "invalid_title");
-    if (input.type === "resource" && !cleanField(input.body)) {
+    if (!cleanField(input.body)) {
       throw new HttpError(400, "invalid_body");
-    }
-    if (input.type !== "resource" && (input.pieceIds ?? []).length > 0) {
-      throw new HttpError(400, "only_resources_linkable");
     }
     const [row] = await tx
       .insert(document)
       .values({
         id: randomUUID(),
         workspaceId: input.workspaceId,
-        type: input.type,
+        type: "resource",
         title: input.title.trim(),
         body: cleanField(input.body),
       })

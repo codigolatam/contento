@@ -156,7 +156,6 @@ export const mountPipeline = (app: Hono, deps: { db: Db; auth: Auth }) => {
         db,
         {
           workspaceId: actor(c).workspaceId,
-          type: "resource",
           title,
           body: text as string | undefined,
           pieceIds: pieceIds as string[] | undefined,

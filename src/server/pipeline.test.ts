@@ -5,7 +5,9 @@ import { createAuth, mountAuth } from "./auth";
 import { createDatabase } from "./database";
 import { listEvents } from "./events";
 import { mountPipeline } from "./pipeline";
+import { randomUUID } from "node:crypto";
 import { createDocument, createPiece, updatePieceFields } from "./pieces";
+import { document } from "./schema";
 
 type Database = ReturnType<typeof createDatabase>;
 type Auth = ReturnType<typeof createAuth>;
@@ -103,9 +105,23 @@ const createAgentKey = (authInstance: Auth, session: Session, name = "agent") =>
 const pieceEvents = (database: Database, pieceId: string) =>
   listEvents(database.db, { entityType: "piece", entityId: pieceId });
 
-const unapplyLatestMigration = (database: Database) =>
+const insertManuscript = async (database: Database, workspaceId: string, pieceId: string) => {
+  const [row] = await database.db
+    .insert(document)
+    .values({
+      id: randomUUID(),
+      workspaceId,
+      type: "manuscript",
+      title: "manuscript",
+      pieceId,
+    })
+    .returning();
+  return must(row);
+};
+
+const unapplyPostFoundationMigrations = (database: Database) =>
   database.execute(
-    `DELETE FROM drizzle.__drizzle_migrations WHERE id IN (SELECT id FROM drizzle.__drizzle_migrations ORDER BY id DESC LIMIT 1)`,
+    `DELETE FROM drizzle.__drizzle_migrations WHERE id NOT IN (SELECT id FROM drizzle.__drizzle_migrations ORDER BY id ASC LIMIT 4)`,
   );
 
 const pointerOf = async (database: Database, userId: string) => {
@@ -286,7 +302,7 @@ describe("pipeline api", () => {
         `UPDATE "user" SET personal_workspace_id = NULL WHERE id = '${session.userId}'`,
       );
 
-      await unapplyLatestMigration(database);
+      await unapplyPostFoundationMigrations(database);
       await database.migrate();
 
       expect(await pointerOf(database, session.userId)).toBe(session.workspaceId);
@@ -307,7 +323,7 @@ describe("pipeline api", () => {
         `UPDATE "user" SET personal_workspace_id = NULL WHERE id = '${session.userId}'`,
       );
 
-      await unapplyLatestMigration(database);
+      await unapplyPostFoundationMigrations(database);
       await database.migrate();
 
       expect(await pointerOf(database, session.userId)).toBe(session.workspaceId);
@@ -334,7 +350,7 @@ describe("pipeline api", () => {
         `UPDATE "user" SET personal_workspace_id = NULL WHERE id = '${session.userId}'`,
       );
 
-      await unapplyLatestMigration(database);
+      await unapplyPostFoundationMigrations(database);
       await database.migrate();
 
       expect(await pointerOf(database, session.userId)).toBeNull();
@@ -817,15 +833,7 @@ describe("pipeline api", () => {
     it("rejects linking a document that is not a resource", async () => {
       const session = await signup(app, owner);
       const pieceId = await completePiece(app, { cookie: session.cookie });
-      const manuscript = await createDocument(
-        database.db,
-        {
-          workspaceId: session.workspaceId,
-          type: "manuscript",
-          title: "manuscript",
-        },
-        "user:x",
-      );
+      const manuscript = await insertManuscript(database, session.workspaceId, pieceId);
 
       const res = await post(
         app,
@@ -964,21 +972,27 @@ describe("pipeline api", () => {
 
     it("returns 404 deleting a manuscript", async () => {
       const session = await signup(app, owner);
-      const manuscript = await createDocument(
-        database.db,
-        {
-          workspaceId: session.workspaceId,
-          type: "manuscript",
-          title: "manuscript",
-        },
-        "user:x",
-      );
+      const pieceId = await completePiece(app, { cookie: session.cookie });
+      const manuscript = await insertManuscript(database, session.workspaceId, pieceId);
 
       const res = await del(app, `/api/resources/${manuscript.id}`, { cookie: session.cookie });
 
       expect(res.status).toBe(404);
       const stillThere = await database.db.query.document.findFirst();
       expect(stillThere).toBeDefined();
+    });
+
+    it("rejects a manuscript without a parent piece at the schema level", async () => {
+      const session = await signup(app, owner);
+
+      await expect(
+        database.db.insert(document).values({
+          id: randomUUID(),
+          workspaceId: session.workspaceId,
+          type: "manuscript",
+          title: "orphan",
+        }),
+      ).rejects.toThrow();
     });
 
     it("forbids deleting support of an approved piece with an api key but allows session", async () => {
@@ -1079,7 +1093,6 @@ describe("pipeline api", () => {
           database.db,
           {
             workspaceId: session.workspaceId,
-            type: "resource",
             title: "   ",
             body: "notes",
           },
@@ -1092,25 +1105,12 @@ describe("pipeline api", () => {
           database.db,
           {
             workspaceId: session.workspaceId,
-            type: "resource",
             title: "source",
           },
           "user:x",
         ),
       ).rejects.toMatchObject({ status: 400, error: "invalid_body" });
 
-      await expect(
-        createDocument(
-          database.db,
-          {
-            workspaceId: session.workspaceId,
-            type: "manuscript",
-            title: "manuscript",
-            pieceIds: [piece.id],
-          },
-          "user:x",
-        ),
-      ).rejects.toMatchObject({ status: 400, error: "only_resources_linkable" });
     });
   });
 

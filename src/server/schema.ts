@@ -179,7 +179,7 @@ export const event = pgTable(
     type: text("type").notNull(),
     actor: text("actor").notNull(),
     workspaceId: text("workspace_id").notNull(),
-    occurredAt: timestamp("occurred_at").defaultNow().notNull(),
+    occurredAt: timestamp("occurred_at").default(sql`clock_timestamp()`).notNull(),
     data: jsonb("data").notNull().default(sql`'{}'::jsonb`),
   },
   (table) => [

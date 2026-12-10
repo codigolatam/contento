@@ -91,4 +91,7 @@ WHERE u."id" = sub."uid" AND u."personal_workspace_id" IS NULL;--> statement-bre
 UPDATE "event" e SET "workspace_id" = p."workspace_id"
 FROM "piece" p
 WHERE e."entity_type" = 'piece' AND p."id" = e."entity_id" AND e."workspace_id" IS NULL;--> statement-breakpoint
+UPDATE "event" e SET "workspace_id" = d."workspace_id"
+FROM "document" d
+WHERE e."entity_type" = 'document' AND d."id" = e."entity_id" AND e."workspace_id" IS NULL;--> statement-breakpoint
 ALTER TABLE "event" ALTER COLUMN "workspace_id" SET NOT NULL;--> statement-breakpoint

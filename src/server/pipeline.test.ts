@@ -244,15 +244,12 @@ describe("pipeline api", () => {
         { organizationId: adaPersonal, email: other.email, role: "member" },
         { cookie: ada.cookie },
       );
-      expect(inviteRes.status).toBe(200);
-      const invitation = (await inviteRes.json()) as { id: string };
-      const acceptRes = await post(
-        app,
-        "/api/auth/organization/accept-invitation",
-        { invitationId: invitation.id },
-        { cookie: grace.cookie },
+      expect(inviteRes.status).toBe(400);
+      // Personal workspaces only accept owners, so the foreign membership is
+      // planted directly, as a legacy row would be.
+      await database.execute(
+        `INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES ('grace-foreign', '${adaPersonal}', '${grace.userId}', 'member', now())`,
       );
-      expect(acceptRes.status).toBe(200);
       const foreignMembership = (await database.execute(
         `SELECT id FROM member WHERE user_id = '${grace.userId}' AND organization_id = '${adaPersonal}'`,
       )) as { rows: { id: string }[] };
@@ -275,6 +272,30 @@ describe("pipeline api", () => {
       const piece = (await res.json()) as { workspaceId: string };
 
       expect(piece.workspaceId).toBe(gracePersonal);
+    });
+
+    it("rejects owner invitations into a personal workspace and plants no membership", async () => {
+      const ada = await signup(app, owner);
+      const grace = await signup(app, other);
+      const adaPersonal = must(
+        (
+          (await database.execute(
+            `SELECT id FROM organization WHERE slug = 'personal-${ada.userId}'`,
+          )) as { rows: { id: string }[] }
+        ).rows[0],
+      ).id;
+
+      const inviteRes = await post(
+        app,
+        "/api/auth/organization/invite-member",
+        { organizationId: adaPersonal, email: other.email, role: "owner" },
+        { cookie: ada.cookie },
+      );
+      expect(inviteRes.status).toBe(400);
+      const membership = (await database.execute(
+        `SELECT id FROM member WHERE user_id = '${grace.userId}' AND organization_id = '${adaPersonal}'`,
+      )) as { rows: { id: string }[] };
+      expect(membership.rows).toHaveLength(0);
     });
 
     it("keeps resolving the personal workspace after its slug is renamed", async () => {
@@ -618,6 +639,20 @@ describe("pipeline api", () => {
   });
 
   describe("approve gate", () => {
+    it("evaluates the real requirements even when fields are frozen in proposal", async () => {
+      const session = await signup(app, owner);
+      const created = await post(app, "/api/pieces", { topic: "topic" }, { cookie: session.cookie });
+      const pieceId = (await created.json() as { id: string }).id;
+      await database.execute(`UPDATE piece SET fields_frozen = true WHERE id = '${pieceId}'`);
+
+      const res = await post(app, `/api/pieces/${pieceId}/approve`, {}, { cookie: session.cookie });
+      const body = (await res.json()) as { error: string; missing: string[] };
+
+      expect(res.status).toBe(409);
+      expect(body.error).toBe("requirements_missing");
+      expect(body.missing).toEqual(["readerQuestion", "angle", "support"]);
+    });
+
     it("rejects approval with missing requirements and enumerates them", async () => {
       const session = await signup(app, owner);
       const pieceId = await completePiece(app, { cookie: session.cookie });
@@ -634,6 +669,10 @@ describe("pipeline api", () => {
     it("approves a complete piece, freezes the fields and records the event", async () => {
       const session = await signup(app, owner);
       const pieceId = await completePiece(app, { cookie: session.cookie });
+      const before = (await (
+        await get(app, `/api/pieces/${pieceId}`, { cookie: session.cookie })
+      ).json()) as { resources: { id: string }[] };
+      const resourceId = must(before.resources[0]).id;
 
       const res = await post(app, `/api/pieces/${pieceId}/approve`, {}, { cookie: session.cookie });
       const piece = (await res.json()) as {
@@ -654,7 +693,7 @@ describe("pipeline api", () => {
       expect(approved?.data).toMatchObject({
         topic: "topic",
         angle: "angle",
-        support: { count: 1, resources: [{ title: "source" }] },
+        support: { count: 1, resources: [{ id: resourceId, title: "source" }] },
       });
     });
 
@@ -911,6 +950,62 @@ describe("pipeline api", () => {
       expect(bySession.status).toBe(204);
     });
 
+    it("rejects linking and birth-linking resources to a discarded piece", async () => {
+      const session = await signup(app, owner);
+      const pieceId = await completePiece(app, { cookie: session.cookie });
+      const loose = await post(
+        app,
+        "/api/resources",
+        { title: "loose", body: "notes" },
+        { cookie: session.cookie },
+      );
+      const looseId = ((await loose.json()) as { id: string }).id;
+      await database.execute(`UPDATE piece SET status = 'discarded' WHERE id = '${pieceId}'`);
+
+      const linked = await post(
+        app,
+        `/api/pieces/${pieceId}/links`,
+        { documentId: looseId },
+        { cookie: session.cookie },
+      );
+      expect(linked.status).toBe(409);
+
+      const born = await post(
+        app,
+        "/api/resources",
+        { title: "born", body: "notes", pieceIds: [pieceId] },
+        { cookie: session.cookie },
+      );
+      expect(born.status).toBe(409);
+    });
+
+    it("keeps the maturity of an approved piece when its support is unlinked", async () => {
+      const session = await signup(app, owner);
+      const pieceId = await completePiece(app, { cookie: session.cookie });
+      const detail = (await (
+        await get(app, `/api/pieces/${pieceId}`, { cookie: session.cookie })
+      ).json()) as { resources: { id: string }[] };
+      const documentId = must(detail.resources[0]).id;
+      await post(app, `/api/pieces/${pieceId}/approve`, {}, { cookie: session.cookie });
+
+      const unlinked = await request(app, "DELETE", `/api/pieces/${pieceId}/links/${documentId}`, {
+        cookie: session.cookie,
+      });
+      expect(unlinked.status).toBe(204);
+
+      const after = (await (
+        await get(app, `/api/pieces/${pieceId}`, { cookie: session.cookie })
+      ).json()) as { piece: { status: string; maturity: number; missing: string[] } };
+      expect(after.piece.status).toBe("idea_approved");
+      expect(after.piece.maturity).toBe(4);
+      expect(after.piece.missing).toEqual([]);
+
+      const listed = (await (
+        await get(app, "/api/pieces", { cookie: session.cookie })
+      ).json()) as { maturity: number }[];
+      expect(must(listed[0]).maturity).toBe(4);
+    });
+
     it("returns 404 unlinking from a piece of another workspace and 204 for missing links", async () => {
       const session = await signup(app, owner);
       const foreign = await signup(app, other);
@@ -970,6 +1065,30 @@ describe("pipeline api", () => {
       expect(must(documentEvents[0]).type).toBe("document.deleted");
     });
 
+    it("records a resource_deleted event for each piece a deleted resource supported", async () => {
+      const session = await signup(app, owner);
+      const first = await completePiece(app, { cookie: session.cookie });
+      const second = await completePiece(app, { cookie: session.cookie });
+      const created = await post(
+        app,
+        "/api/resources",
+        { title: "shared", body: "notes", pieceIds: [first, second] },
+        { cookie: session.cookie },
+      );
+      expect(created.status).toBe(201);
+      const resource = (await created.json()) as { id: string };
+
+      const res = await del(app, `/api/resources/${resource.id}`, { cookie: session.cookie });
+      expect(res.status).toBe(204);
+
+      for (const pieceId of [first, second]) {
+        const events = await pieceEvents(database, pieceId);
+        const deleted = events.filter((event) => event.type === "piece.resource_deleted");
+        expect(deleted).toHaveLength(1);
+        expect(deleted[0]?.data).toMatchObject({ resource: { id: resource.id } });
+      }
+    });
+
     it("returns 404 deleting a manuscript", async () => {
       const session = await signup(app, owner);
       const pieceId = await completePiece(app, { cookie: session.cookie });
@@ -978,7 +1097,9 @@ describe("pipeline api", () => {
       const res = await del(app, `/api/resources/${manuscript.id}`, { cookie: session.cookie });
 
       expect(res.status).toBe(404);
-      const stillThere = await database.db.query.document.findFirst();
+      const stillThere = await database.db.query.document.findFirst({
+        where: (doc, { eq }) => eq(doc.id, manuscript.id),
+      });
       expect(stillThere).toBeDefined();
     });
 

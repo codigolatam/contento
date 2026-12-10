@@ -106,10 +106,19 @@ const supportCount = async (db: DbHandle, pieceId: string) => {
   return rows.length;
 };
 
-export const missingRequirements = (row: PieceRow, support: number): Requirement[] =>
+// The gate always evaluates the real requirements: approval must never trust
+// fields_frozen, because a piece can be frozen without having passed the gate
+// (a future return to proposal unfreezes fields, but the guard lives here too).
+const unmetRequirements = (row: PieceRow, support: number): Requirement[] =>
   REQUIREMENTS.filter((requirement) => !requirement.satisfied({ row, support })).map(
     (requirement) => requirement.id,
   );
+
+// Projection for readers. A frozen piece passed the gate, and support may change
+// afterwards without un-passing it, so it reports nothing missing. The support
+// that justified the approval is kept in the piece.approved event.
+export const missingRequirements = (row: PieceRow, support: number): Requirement[] =>
+  row.fieldsFrozen ? [] : unmetRequirements(row, support);
 
 export const maturityOf = (row: PieceRow, support: number) =>
   REQUIREMENTS.length - missingRequirements(row, support).length;
@@ -217,7 +226,7 @@ export const approvePiece = async (db: Db, workspaceId: string, pieceId: string,
       throw new HttpError(409, "invalid_transition", { from: existing.status });
     }
     const support = await supportResources(tx, existing.id);
-    const missing = missingRequirements(existing, support.length);
+    const missing = unmetRequirements(existing, support.length);
     if (missing.length > 0) {
       throw new HttpError(409, "requirements_missing", { missing });
     }
@@ -274,10 +283,11 @@ export const createDocument = async (
     assert(row !== undefined);
     for (const pieceId of [...new Set(input.pieceIds ?? [])].sort()) {
       const target = await tx
-        .select({ id: piece.id })
+        .select({ id: piece.id, status: piece.status })
         .from(piece)
         .where(and(eq(piece.id, pieceId), eq(piece.workspaceId, input.workspaceId)));
       if (target.length === 0) throw new HttpError(404, "piece_not_found");
+      if (target[0]?.status === "discarded") throw new HttpError(409, "discarded");
       await tx
         .insert(pieceDocument)
         .values({ pieceId, documentId: row.id })
@@ -379,7 +389,8 @@ export const linkDocument = async (
   actor: string,
 ) =>
   db.transaction(async (tx) => {
-    await findPiece(tx, workspaceId, pieceId);
+    const parent = await findPiece(tx, workspaceId, pieceId);
+    if (parent.status === "discarded") throw new HttpError(409, "discarded");
     const target = await findDocument(tx, workspaceId, documentId);
     if (target.type !== "resource") {
       throw new HttpError(400, "only_resources_linkable");

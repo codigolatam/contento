@@ -180,7 +180,12 @@ describe("api keys", () => {
   });
 
   it("lets an admin create keys and lists the keys of the workspace", async () => {
-    const { cookie, workspaceId } = await ownerWorkspace(app, owner);
+    const { cookie } = await ownerWorkspace(app, owner);
+    // Personal workspaces accept only owners, so members join a shared one.
+    const shared = (await (await createWorkspace(app, cookie, "Shared", "shared")).json()) as {
+      id: string;
+    };
+    const workspaceId = shared.id;
     const adminCookie = await joinWorkspace(app, cookie, workspaceId, member, "admin");
 
     const byAdmin = await createKey(app, adminCookie, workspaceId, "admin-agent");
@@ -217,7 +222,11 @@ describe("api keys", () => {
   });
 
   it("rejects key creation by members without the apiKey permission", async () => {
-    const { cookie, workspaceId } = await ownerWorkspace(app, owner);
+    const { cookie } = await ownerWorkspace(app, owner);
+    const shared = (await (await createWorkspace(app, cookie, "Shared", "shared")).json()) as {
+      id: string;
+    };
+    const workspaceId = shared.id;
     const autorCookie = await joinWorkspace(app, cookie, workspaceId, autor, "autor");
     const memberCookie = await joinWorkspace(app, cookie, workspaceId, member, "member");
     const editorCookie = await joinWorkspace(app, cookie, workspaceId, editor, "editor");

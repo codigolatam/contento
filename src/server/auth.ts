@@ -62,32 +62,15 @@ const roles = {
 };
 
 export const createPersonalWorkspace = async (adapter: Adapter, userId: string) => {
-  const user = await adapter.findOne<{ name: string }>({
+  const user = await adapter.findOne<{ name: string; personalWorkspaceId: string | null }>({
     model: "user",
     where: [{ field: "id", value: userId }],
   });
   if (!user) return;
-  const memberships = await adapter.findMany<{ organizationId: string }>({
-    model: "member",
-    where: [{ field: "userId", value: userId }],
-  });
-  for (const membership of memberships) {
-    const personalWorkspace = await adapter.findOne<{ id: string }>({
-      model: "organization",
-      where: [
-        { field: "id", value: membership.organizationId },
-        { field: "personal", value: true },
-      ],
-    });
-    if (personalWorkspace) {
-      await adapter.update({
-        model: "user",
-        where: [{ field: "id", value: userId }],
-        update: { personalWorkspaceId: personalWorkspace.id },
-      });
-      return;
-    }
-  }
+  // The pointer is the stable link between an account and its personal workspace.
+  // It is written once, at account creation, and never replaced: slugs can be
+  // renamed and memberships can change, so neither identifies the account.
+  if (user.personalWorkspaceId) return;
   const workspace = await adapter.create<
     { name: string; slug: string; personal: boolean; createdAt: Date },
     { id: string }
@@ -157,6 +140,18 @@ export const createAuth = (
           },
         },
         organizationHooks: {
+          // A personal workspace is its account's identity, not a shared space:
+          // nobody joins it, whatever the role. Collaboration uses shared workspaces.
+          beforeCreateInvitation: ({ organization: workspace }) => {
+            if (workspace.personal === true) {
+              return Promise.reject(
+                new APIError("BAD_REQUEST", {
+                  message: "personal workspaces do not accept invitations",
+                }),
+              );
+            }
+            return Promise.resolve();
+          },
           beforeDeleteOrganization: async ({ organization: workspace }, ctx) => {
             if (workspace.personal === true) {
               throw new APIError("FORBIDDEN", {

@@ -13,7 +13,7 @@ Estado: modelo declarado en la propuesta 001 y en el PRD `docs/prd/001-fundacion
     - Ancla: `src/server/schema.ts` (tablas `user`, `session`, `account` y `verification`, generadas por el CLI), `src/server/auth.ts` (`createAuth`, `mountAuth`)
   - **Workspace:** frontera de tenant. Agrupa miembros, roles y datos de trabajo.
     - Ancla: `src/server/schema.ts` (tabla `organization`), `src/server/auth.ts` (plugin `organization` de better-auth en `createAuth`)
-  - **Workspace personal:** workspace que se crea al registrar una cuenta. Su propietario es la cuenta, lleva su nombre, puede renombrarse y no puede eliminarse.
+  - **Workspace personal:** workspace que se crea al registrar una cuenta. Es la identidad de la cuenta: lleva su nombre, puede renombrarse, no puede eliminarse y no admite invitaciones de ningún rol. La colaboración se hace en workspaces compartidos.
     - Ancla: `src/server/schema.ts` (campo `personal` de `organization`), `src/server/auth.ts` (`createPersonalWorkspace` en `databaseHooks.account.create.before`, `organizationHooks.beforeDeleteOrganization`)
   - **Rol:** permiso de un miembro dentro de un workspace. Por defecto, `owner`, `admin` y `member`; el dominio añade `autor` y `editor`.
     - Ancla: `src/server/auth.ts` (`createAccessControl` y `roles`, permisos declarados por recurso)
@@ -31,6 +31,8 @@ Estado: modelo declarado en la propuesta 001 y en el PRD `docs/prd/001-fundacion
     - Ancla: `src/server/auth.ts` (`createPersonalWorkspace` en `account.create.before`, dentro de la transacción del registro con `transaction: true`), verificado en `src/server/workspaces.test.ts`
   - El workspace personal no se puede eliminar; sí se puede renombrar.
     - Ancla: `src/server/auth.ts` (`organizationHooks.beforeDeleteOrganization` rechaza cuando `personal`), verificado en `src/server/workspaces.test.ts`
+  - Un workspace personal no admite invitaciones de ningún rol: ni miembros ni owners adicionales.
+    - Ancla: `src/server/auth.ts` (`organizationHooks.beforeCreateInvitation`), verificado en `src/server/workspaces.test.ts` («personal workspace invitations») y `src/server/pipeline.test.ts`.
   - Un miembro no lee datos de otro workspace.
     - Ancla: `src/server/workspaces.test.ts` (rechazo de `get-full-organization` ajeno y `listOrganizations` solo propias)
   - Una invitación caducada no se acepta.

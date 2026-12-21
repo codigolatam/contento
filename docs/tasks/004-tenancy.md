@@ -104,7 +104,7 @@ Establecer el workspace como frontera de tenant mediante el plugin de organizaci
 - El slug del workspace personal es `personal-<userId>`: único por construcción e insensible a nombres repetidos.
 - `personal` se declara como `additionalField` con `input: false` para que la API no pueda crear ni convertir workspaces personales; el borrado se bloquea en `organizationHooks.beforeDeleteOrganization`.
 - No se envía correo de invitación (no hay mailer); el envío queda pendiente por decisión del usuario. `invitationExpiresIn` queda en el valor por defecto del plugin (48 h); la caducidad se prueba actualizando `expires_at` directamente.
-- `createAuth` acepta `overrides` con `createPersonalWorkspace` inyectable para probar el rollback con un fallo real.
+- La atomicidad del registro se prueba con un disparador de base de datos sobre `member` que hace fallar la membresía de dueño (`workspaces.test.ts`); `createAuth` ya no acepta `overrides`.
 - `organization.metadata` se mantiene aunque no tiene uso: se evaluó eliminarla por petición del usuario, pero el plugin la declara campo núcleo del modelo `organization` y su validación de esquema en tiempo de ejecución exige la columna —quitarla obligaba a `advanced.database.validateSchema: false`, que desactiva la comprobación para todo el esquema—, así que el usuario decidió conservarla (commit revertido).
 
 ## Verificación manual

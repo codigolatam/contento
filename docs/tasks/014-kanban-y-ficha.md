@@ -11,11 +11,12 @@ desarrollo
 ## Objetivo
 
 La primera superficie con datos de la aplicación: el kanban con
-las cuatro columnas y «Nueva pieza», y la ficha que en `propuesta`
-es la pantalla de maduración —los tres campos editables, ligar
-recursos y el botón «Aprobar» con la enumeración de faltantes—.
-Establece el patrón de data-fetching que reutilizarán las vistas
-posteriores y declara el workspace activo en la interfaz.
+las cuatro columnas y «Nueva pieza», y la ficha que en
+`propuesta` es la pantalla de maduración —los tres campos
+editables, ligar recursos y el botón «Aprobar» con la enumeración
+de faltantes—. Establece el patrón de obtención de datos que
+reutilizarán las vistas posteriores y declara el workspace activo
+en la interfaz.
 
 ## Dependencias
 
@@ -32,32 +33,44 @@ posteriores y declara el workspace activo en la interfaz.
 ## Resultado esperado
 
 - Workspace activo en la interfaz: las vistas saben qué workspace
-  muestran —declarado aquí si la tarea 009 no lo deja resuelto—.
-- Kanban con las cuatro columnas, acción «Nueva pieza» y tarjetas
-  que muestran la madurez `n/4` servida por el servidor.
+  muestran y lo muestran siempre en el header —si la sesión cae
+  al personal por fallback, se ve claramente que es el
+  personal—. Requiere que el servidor exponga el workspace
+  efectivamente resuelto —completarlo aquí si 010 no lo hace—.
+- Kanban con las cuatro columnas —la última nombrada «lista para
+  exportar»—, acción «Nueva pieza» que pide el tema provisional y
+  tarjetas que lo muestran junto a la madurez `n/4` servida por
+  el servidor **solo mientras la pieza sigue en `propuesta`**:
+  la madurez es medida de preparación para la puerta y una pieza
+  aprobada no «desmadura» visualmente si su soporte cambia.
 - Ficha de la pieza: en `propuesta` es la pantalla de maduración
   —los tres campos editables, ligar recursos existentes o
   crearlos inline ya ligados, botón «Aprobar» con la enumeración
   de faltantes—; en `idea aprobada` muestra los campos congelados
   en solo lectura.
-- Patrón de data-fetching reutilizable (es el primer fetch de la
+- Los faltantes se presentan en español —«pregunta del lector»,
+  «ángulo», «soporte»—; los códigos máquina de la API no se
+  muestran tal cual.
+- Patrón de obtención de datos reutilizable (es el primer fetch de la
   aplicación).
 
 ## Criterios de calidad
 
-- La puerta enumera los requisitos faltantes tal como los
-  devuelve el servidor.
+- La puerta enumera los requisitos faltantes traducidos a
+  lenguaje humano.
 - Los campos congelados rechazan escritura por UI.
+- El workspace efectivo es visible en todo momento.
 - La interfaz usa solo tokens de la guía de estilo; textos en
   español.
 
 ## Procedimiento sugerido
 
 1. Data-layer web: cliente y patrón de fetch/mutación.
-2. Kanban con «Nueva pieza» y el `n/4` de las tarjetas.
+2. Kanban con «Nueva pieza» y el `n/4` de las tarjetas en
+   `propuesta`.
 3. Ficha como pantalla de maduración y su modo congelado.
 4. Suite: la pantalla de maduración con la puerta y los
-   faltantes.
+   faltantes, y la visibilidad del workspace.
 
 ## Revisión
 

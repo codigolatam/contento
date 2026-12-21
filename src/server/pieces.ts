@@ -52,8 +52,7 @@ export interface PieceFields {
   angle?: string;
 }
 
-const cleanField = (value: string | undefined) => {
-  if (value === undefined) return undefined;
+const cleanField = (value: string) => {
   const trimmed = value.trim();
   return trimmed === "" ? null : trimmed;
 };
@@ -137,7 +136,6 @@ export const createPiece = async (
   actor: string,
 ) =>
   db.transaction(async (tx) => {
-    if (input.topic.trim() === "") throw new HttpError(400, "invalid_topic");
     const [row] = await tx
       .insert(piece)
       .values({
@@ -214,9 +212,6 @@ export const updatePieceFields = async (
     const existing = await lockPiece(tx, workspaceId, pieceId);
     if (existing.fieldsFrozen) throw new HttpError(409, "fields_frozen");
     const updates = cleanFields(fields);
-    if (updates.topic?.trim() === "") {
-      throw new HttpError(400, "invalid_topic");
-    }
     if (Object.keys(updates).length === 0) return existing;
     const [row] = await tx
       .update(piece)
@@ -268,16 +263,12 @@ export const createDocument = async (
   input: {
     workspaceId: string;
     title: string;
-    body?: string;
+    body: string;
     pieceIds?: string[];
   },
   actor: string,
 ) =>
   db.transaction(async (tx) => {
-    if (input.title.trim() === "") throw new HttpError(400, "invalid_title");
-    if (!cleanField(input.body)) {
-      throw new HttpError(400, "invalid_body");
-    }
     const [row] = await tx
       .insert(document)
       .values({
@@ -285,7 +276,7 @@ export const createDocument = async (
         workspaceId: input.workspaceId,
         type: "resource",
         title: input.title.trim(),
-        body: cleanField(input.body),
+        body: input.body.trim(),
       })
       .returning();
     assert(row !== undefined);

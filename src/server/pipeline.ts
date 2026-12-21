@@ -137,7 +137,7 @@ export const mountPipeline = (app: Hono, deps: { db: Db; auth: Auth }) => {
     "/api/resources",
     handle(async (c) => {
       const body = await parseBody(c);
-      const { type, title, body: text, pieceIds } = body;
+      const { type, title, pieceIds } = body;
       if (type !== undefined && type !== "resource") {
         throw new HttpError(400, "invalid_document_type");
       }
@@ -158,7 +158,7 @@ export const mountPipeline = (app: Hono, deps: { db: Db; auth: Auth }) => {
         {
           workspaceId: actor(c).workspaceId,
           title,
-          body: text as string | undefined,
+          body: body.body,
           pieceIds: pieceIds as string[] | undefined,
         },
         actorLabel(actor(c)),

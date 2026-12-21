@@ -6,7 +6,7 @@ Identificar a las personas y a los agentes que trabajan en Contento y delimitar 
 
 ## Referencia del modelo
 
-Estado: modelo declarado en la propuesta 001 y en el PRD `docs/prd/001-fundacion.md`. Todos los conceptos del modelo existen en código; el evento es infraestructura operativa sin consumidor todavía.
+Estado: modelo declarado en la propuesta 001 y en el PRD `docs/prd/001-fundacion.md`. Todos los conceptos del modelo existen en código; el evento tiene productores en el pipeline; su lectura por API queda pendiente.
 
 - **Lenguaje ubicuo:**
   - **Cuenta:** persona o agente con identidad propia que accede al sistema con correo y contraseña.
@@ -45,7 +45,7 @@ Estado: modelo declarado en la propuesta 001 y en el PRD `docs/prd/001-fundacion
     - Ancla: `src/server/events.ts` (la superficie exportada es solo `recordEvent` y `listEvents`; `eventTypePattern` valida el formato —dos segmentos en minúsculas unidos por punto—), verificado en `src/server/events.test.ts`
 - **Operaciones:**
   - Registrar cuenta (crea su workspace personal), acceder, cerrar sesión.
-    - Ancla: `src/server/auth.ts` (`mountAuth`, rutas `/api/auth/*`; el workspace personal en `databaseHooks.account.create.before`), verificado en `src/server/auth.test.ts` y `src/server/workspaces.test.ts`.
+    - Ancla: `src/server/auth.ts` (`mountAuth`, rutas `/api/auth/*`; el workspace personal en `databaseHooks.user.create.before` y su membresía en `databaseHooks.account.create.before`), verificado en `src/server/auth.test.ts` y `src/server/workspaces.test.ts`.
   - Crear workspace, invitar miembro, aceptar invitación, asignar rol.
     - Ancla: endpoints `/api/auth/organization/*` del plugin, verificado en `src/server/workspaces.test.ts`. Sin envío de correo: la invitación se crea dirigida a un correo y el invitado la acepta autenticado.
   - Crear, listar, verificar y eliminar clave de agente.
@@ -69,4 +69,4 @@ El dominio responde a quién actúa y en qué espacio. Todo lo demás de Content
 
 - Última revisión: 2026-11-20
 - Divergencias conocidas:
-  - Las cuentas, los workspaces (con el personal y sus roles `autor`/`editor`), las invitaciones, la clave de agente y el evento existen en código (`organization`, `member`, `invitation`, `apikey` y `event` en `src/server/schema.ts`; plugins `organization` y `apiKey` con sus hooks en `src/server/auth.ts`; `recordEvent`/`listEvents` en `src/server/events.ts`; verificado en `src/server/workspaces.test.ts`, `src/server/api-keys.test.ts` y `src/server/events.test.ts`). El evento no tiene consumidor todavía —el primero será la propuesta 002, como declara el propio modelo—.
+  - Las cuentas, los workspaces (con el personal y sus roles `autor`/`editor`), las invitaciones, la clave de agente y el evento existen en código (`organization`, `member`, `invitation`, `apikey` y `event` en `src/server/schema.ts`; plugins `organization` y `apiKey` con sus hooks en `src/server/auth.ts`; `recordEvent`/`listEvents` en `src/server/events.ts`; verificado en `src/server/workspaces.test.ts`, `src/server/api-keys.test.ts` y `src/server/events.test.ts`). El evento ya tiene productores (`/api/pieces`, `/api/resources`); no tiene lectura por API todavía, y la decisión de exponer el rastro queda pendiente.

@@ -86,6 +86,15 @@ export const createOwnerMembership = async (adapter: Adapter, userId: string) =>
     model: "user",
     where: [{ field: "id", value: userId }],
   })) as { personalWorkspaceId: string };
+  // Una segunda cuenta del mismo usuario no duplica la membresía de dueño.
+  const existing = await adapter.findOne<{ id: string }>({
+    model: "member",
+    where: [
+      { field: "organizationId", value: owner.personalWorkspaceId },
+      { field: "userId", value: userId },
+    ],
+  });
+  if (existing) return;
   await adapter.create({
     model: "member",
     data: {

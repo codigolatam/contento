@@ -69,6 +69,7 @@ CREATE INDEX IF NOT EXISTS "document_piece_idx" ON "document" USING btree ("piec
 CREATE UNIQUE INDEX IF NOT EXISTS "document_manuscript_piece_unique" ON "document" USING btree ("piece_id") WHERE type = 'manuscript';--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "piece_workspace_status_idx" ON "piece" USING btree ("workspace_id","status");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "piece_document_document_idx" ON "piece_document" USING btree ("document_id");--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "member_organization_user_unique" ON "member" USING btree ("organization_id","user_id");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "event_workspace_idx" ON "event" USING btree ("workspace_id");--> statement-breakpoint
 ALTER TABLE "user" ALTER COLUMN "personal_workspace_id" SET NOT NULL;--> statement-breakpoint
 UPDATE "event" e SET "workspace_id" = p."workspace_id"

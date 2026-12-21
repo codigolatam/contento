@@ -29,6 +29,8 @@ Estado: modelo declarado en la propuesta 001 y en el PRD `docs/prd/001-fundacion
 - **Invariantes:**
   - Toda cuenta tiene exactamente un workspace personal, creado dentro del mismo registro. Si la creación falla, el registro no se completa.
     - Ancla: `src/server/auth.ts` (`createPersonalWorkspace` en `user.create.before` y `createOwnerMembership` en `account.create.before`, dentro de la transacción del registro con `transaction: true`; `user.personal_workspace_id` es `NOT NULL`), verificado en `src/server/workspaces.test.ts`
+  - Un usuario aparece como máximo una vez en cada workspace, con un único rol.
+    - Ancla: `src/server/schema.ts` (índice único `member_organization_user_unique`), `src/server/auth.ts` (`createOwnerMembership` es idempotente), verificado en `src/server/workspaces.test.ts`
   - El workspace personal no se puede eliminar; sí se puede renombrar.
     - Ancla: `src/server/auth.ts` (`organizationHooks.beforeDeleteOrganization` rechaza cuando `personal`), verificado en `src/server/workspaces.test.ts`
   - Un workspace personal no admite invitaciones de ningún rol: ni miembros ni owners adicionales.

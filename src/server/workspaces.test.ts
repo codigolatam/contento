@@ -337,7 +337,7 @@ describe("workspaces", () => {
   });
 });
 
-describe("personal workspace at sign-up", () => {
+describe("personal workspace membership", () => {
   let database: Database;
   let app: Hono;
   let authInstance: ReturnType<typeof createAuth>;
@@ -354,34 +354,27 @@ describe("personal workspace at sign-up", () => {
     await database.close();
   });
 
-  it("stores the pointer and the owner membership in the same sign-up", async () => {
-    const signupResponse = await signup(app, owner);
-    const user = (await signupResponse.json()) as { user: { id: string } };
-    const { adapter } = await authInstance.$context;
-    const account = must(
-      await adapter.findOne<{ personalWorkspaceId: string }>({
-        model: "user",
-        where: [{ field: "id", value: user.user.id }],
-      }),
-    );
-    const workspace = must(
-      await adapter.findOne<{ personal: boolean }>({
-        model: "organization",
-        where: [{ field: "id", value: account.personalWorkspaceId }],
-      }),
-    );
-    const membership = must(
-      await adapter.findOne<{ role: string }>({
-        model: "member",
-        where: [
-          { field: "organizationId", value: account.personalWorkspaceId },
-          { field: "userId", value: user.user.id },
-        ],
-      }),
-    );
+  it("lists the user once as owner after a second account is linked to them", async () => {
+    const response = await signup(app, owner);
+    const cookie = sessionCookie(response);
+    const user = (await response.json()) as { user: { id: string } };
+    const { internalAdapter } = await authInstance.$context;
+    await internalAdapter.createAccount({
+      userId: user.user.id,
+      providerId: "linked-provider",
+      accountId: "linked-account",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
 
-    expect(workspace.personal).toBe(true);
-    expect(membership.role).toBe("owner");
+    const [personal] = (await (await listWorkspaces(app, cookie)).json()) as { id: string }[];
+    const members = (await (await listMembers(app, cookie, must(personal).id)).json()) as {
+      members: { role: string; user: { email: string } }[];
+    };
+    const self = members.members.filter((m) => m.user.email === owner.email);
+
+    expect(self).toHaveLength(1);
+    expect(must(self[0]).role).toBe("owner");
   });
 });
 
@@ -454,7 +447,7 @@ describe("personal workspace invitations", () => {
 });
 
 describe("personal workspace rollback", () => {
-  it("rolls back the user and the workspace when the owner membership fails", async () => {
+  it("lets the same person sign up again after a failed sign-up, with one personal workspace", async () => {
     const database = createDatabase("");
     await database.migrate();
     const app = createApp();
@@ -466,19 +459,24 @@ describe("personal workspace rollback", () => {
       await database.execute(
         "CREATE TRIGGER fail_membership BEFORE INSERT ON member FOR EACH ROW EXECUTE FUNCTION fail_membership()",
       );
+      const failed = await signup(app, owner);
+      expect(failed.status).toBeGreaterThanOrEqual(400);
 
-      const response = await signup(app, owner);
+      await database.execute("DROP TRIGGER fail_membership ON member");
+      await database.execute("DROP FUNCTION fail_membership()");
+      const retried = await signup(app, owner);
+      expect(retried.ok).toBe(true);
 
-      expect(response.status).toBeGreaterThanOrEqual(400);
-      expect((await userRows(database)).rows).toHaveLength(0);
-      const workspaces = (await database.execute("SELECT id FROM organization")) as {
-        rows: unknown[];
-      };
-      expect(workspaces.rows).toHaveLength(0);
+      const workspaces = (await (await listWorkspaces(app, sessionCookie(retried))).json()) as {
+        personal?: boolean;
+      }[];
+      expect(workspaces).toHaveLength(1);
+      expect(must(workspaces[0]).personal).toBe(true);
     } finally {
       await database.close();
     }
   });
+
   it("rejects the sign-up and leaves no user when the workspace creation fails", async () => {
     const database = createDatabase("");
     await database.migrate();

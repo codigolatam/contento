@@ -224,5 +224,6 @@ Decisiones transversales del plan:
 ## Revisión
 
 - Subagente: 2026-11-25 — Aprueba
+- Subagente (revisión del PR, head 0e0dd47): 2026-12-21 — Solicita cambios
 - Usuario (ejecución): [fecha] — [Aprueba | Solicita cambios]
 - Usuario (cierre): [fecha] — [Aprueba | Solicita cambios]

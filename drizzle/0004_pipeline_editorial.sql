@@ -70,24 +70,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS "document_manuscript_piece_unique" ON "documen
 CREATE INDEX IF NOT EXISTS "piece_workspace_status_idx" ON "piece" USING btree ("workspace_id","status");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "piece_document_document_idx" ON "piece_document" USING btree ("document_id");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "event_workspace_idx" ON "event" USING btree ("workspace_id");--> statement-breakpoint
-UPDATE "user" u SET "personal_workspace_id" = m."organization_id"
-FROM "member" m
-JOIN "organization" o ON o."id" = m."organization_id"
-WHERE m."user_id" = u."id"
-  AND m."role" = 'owner'
-  AND o."personal"
-  AND o."slug" = 'personal-' || u."id"
-  AND u."personal_workspace_id" IS NULL;--> statement-breakpoint
-UPDATE "user" u SET "personal_workspace_id" = sub."oid"
-FROM (
-  SELECT m."user_id" AS "uid", MIN(m."organization_id") AS "oid"
-  FROM "member" m
-  JOIN "organization" o ON o."id" = m."organization_id"
-  WHERE m."role" = 'owner' AND o."personal"
-  GROUP BY m."user_id"
-  HAVING COUNT(*) = 1
-) sub
-WHERE u."id" = sub."uid" AND u."personal_workspace_id" IS NULL;--> statement-breakpoint
+ALTER TABLE "user" ALTER COLUMN "personal_workspace_id" SET NOT NULL;--> statement-breakpoint
 UPDATE "event" e SET "workspace_id" = p."workspace_id"
 FROM "piece" p
 WHERE e."entity_type" = 'piece' AND p."id" = e."entity_id" AND e."workspace_id" IS NULL;--> statement-breakpoint
@@ -99,6 +82,6 @@ ALTER TABLE "event" ALTER COLUMN "workspace_id" SET NOT NULL;--> statement-break
 ALTER TABLE "event" ALTER COLUMN "occurred_at" SET DEFAULT clock_timestamp();--> statement-breakpoint
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'user_personal_workspace_id_organization_id_fk') THEN
-    ALTER TABLE "user" ADD CONSTRAINT "user_personal_workspace_id_organization_id_fk" FOREIGN KEY ("personal_workspace_id") REFERENCES "public"."organization"("id") ON DELETE set null ON UPDATE no action;
+    ALTER TABLE "user" ADD CONSTRAINT "user_personal_workspace_id_organization_id_fk" FOREIGN KEY ("personal_workspace_id") REFERENCES "public"."organization"("id") ON DELETE restrict ON UPDATE no action;
   END IF;
 END $$;

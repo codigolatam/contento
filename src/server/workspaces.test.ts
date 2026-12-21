@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Hono } from "hono";
 import { createApp } from "./app";
-import { createAuth, createPersonalWorkspace, mountAuth } from "./auth";
+import { createAuth, mountAuth } from "./auth";
 import { createDatabase } from "./database";
 
 type Database = ReturnType<typeof createDatabase>;
@@ -337,7 +337,7 @@ describe("workspaces", () => {
   });
 });
 
-describe("createPersonalWorkspace", () => {
+describe("personal workspace at sign-up", () => {
   let database: Database;
   let app: Hono;
   let authInstance: ReturnType<typeof createAuth>;
@@ -354,145 +354,34 @@ describe("createPersonalWorkspace", () => {
     await database.close();
   });
 
-  it("does nothing for a user that does not exist", async () => {
-    const { adapter } = await authInstance.$context;
-
-    await createPersonalWorkspace(adapter, "nonexistent-user");
-
-    const workspaces = await adapter.findMany({ model: "organization" });
-    expect(workspaces).toHaveLength(0);
-  });
-
-  it("does not create a second personal workspace for the same user", async () => {
+  it("stores the pointer and the owner membership in the same sign-up", async () => {
     const signupResponse = await signup(app, owner);
-    const { adapter } = await authInstance.$context;
     const user = (await signupResponse.json()) as { user: { id: string } };
-
-    await createPersonalWorkspace(adapter, user.user.id);
-
-    const workspaces = await adapter.findMany({ model: "organization" });
-    expect(workspaces).toHaveLength(1);
-  });
-
-  it("creates the personal workspace for a user that has none", async () => {
     const { adapter } = await authInstance.$context;
-    await adapter.create({
-      model: "user",
-      data: { name: "Solo", email: "solo@example.com", emailVerified: false },
-    });
-    const created = await adapter.findOne<{ id: string }>({
-      model: "user",
-      where: [{ field: "email", value: "solo@example.com" }],
-    });
-
-    await createPersonalWorkspace(adapter, must(created).id);
-
-    const workspaces = await adapter.findMany({ model: "organization" });
-    expect(workspaces).toHaveLength(1);
-  });
-
-  it("creates the personal workspace when the user only has other workspaces", async () => {
-    const { adapter } = await authInstance.$context;
-    await adapter.create({
-      model: "user",
-      data: { name: "Solo", email: "solo@example.com", emailVerified: false },
-    });
-    const created = await adapter.findOne<{ id: string }>({
-      model: "user",
-      where: [{ field: "email", value: "solo@example.com" }],
-    });
-    const shared = await adapter.create<
-      { name: string; slug: string; createdAt: Date },
-      { id: string }
-    >({
-      model: "organization",
-      data: { name: "Shared", slug: "shared", createdAt: new Date() },
-    });
-    await adapter.create({
-      model: "member",
-      data: {
-        organizationId: shared.id,
-        userId: must(created).id,
-        role: "owner",
-        createdAt: new Date(),
-      },
-    });
-
-    await createPersonalWorkspace(adapter, must(created).id);
-
-    const workspaces = await adapter.findMany<{ personal?: boolean }>({
-      model: "organization",
-    });
-    expect(workspaces).toHaveLength(2);
-    expect(workspaces.filter((w) => w.personal === true)).toHaveLength(1);
-  });
-
-  it("keeps the pointer and creates nothing when the personal slug was renamed", async () => {
-    const signupResponse = await signup(app, owner);
-    const { adapter } = await authInstance.$context;
-    const user = (await signupResponse.json()) as { user: { id: string } };
-    await database.execute(`UPDATE organization SET slug = 'renamed' WHERE personal = true`);
-    const pointerOf = async () =>
-      must(
-        await adapter.findOne<{ personalWorkspaceId: string | null }>({
-          model: "user",
-          where: [{ field: "id", value: user.user.id }],
-        }),
-      ).personalWorkspaceId;
-    const before = await pointerOf();
-
-    await createPersonalWorkspace(adapter, user.user.id);
-
-    const workspaces = await adapter.findMany({ model: "organization" });
-    expect(workspaces).toHaveLength(1);
-    expect(await pointerOf()).toBe(before);
-  });
-
-  it("ignores a personal workspace where the user is only a member", async () => {
-    await signup(app, owner);
-    const { adapter } = await authInstance.$context;
-    const adaPersonal = must(
-      await adapter.findOne<{ id: string }>({
-        model: "organization",
-        where: [{ field: "personal", value: true }],
-      }),
-    );
-    await adapter.create({
-      model: "user",
-      data: { name: "Solo", email: "solo@example.com", emailVerified: false },
-    });
-    const solo = must(
-      await adapter.findOne<{ id: string }>({
+    const account = must(
+      await adapter.findOne<{ personalWorkspaceId: string }>({
         model: "user",
-        where: [{ field: "email", value: "solo@example.com" }],
+        where: [{ field: "id", value: user.user.id }],
       }),
     );
-    await adapter.create({
-      model: "member",
-      data: {
-        organizationId: adaPersonal.id,
-        userId: solo.id,
-        role: "member",
-        createdAt: new Date(),
-      },
-    });
-
-    await createPersonalWorkspace(adapter, solo.id);
-
-    const pointer = must(
-      await adapter.findOne<{ personalWorkspaceId: string | null }>({
-        model: "user",
-        where: [{ field: "id", value: solo.id }],
-      }),
-    ).personalWorkspaceId;
-    const own = must(
-      await adapter.findOne<{ id: string }>({
+    const workspace = must(
+      await adapter.findOne<{ personal: boolean }>({
         model: "organization",
-        where: [{ field: "slug", value: `personal-${solo.id}` }],
+        where: [{ field: "id", value: account.personalWorkspaceId }],
       }),
     );
-    expect(pointer).toBe(own.id);
-    expect(pointer).not.toBe(adaPersonal.id);
+    const membership = must(
+      await adapter.findOne<{ role: string }>({
+        model: "member",
+        where: [
+          { field: "organizationId", value: account.personalWorkspaceId },
+          { field: "userId", value: user.user.id },
+        ],
+      }),
+    );
+
+    expect(workspace.personal).toBe(true);
+    expect(membership.role).toBe("owner");
   });
 });
 
@@ -565,6 +454,31 @@ describe("personal workspace invitations", () => {
 });
 
 describe("personal workspace rollback", () => {
+  it("rolls back the user and the workspace when the owner membership fails", async () => {
+    const database = createDatabase("");
+    await database.migrate();
+    const app = createApp();
+    mountAuth(app, createAuth(database));
+    try {
+      await database.execute(
+        "CREATE FUNCTION fail_membership() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'membership failed'; END; $$ LANGUAGE plpgsql",
+      );
+      await database.execute(
+        "CREATE TRIGGER fail_membership BEFORE INSERT ON member FOR EACH ROW EXECUTE FUNCTION fail_membership()",
+      );
+
+      const response = await signup(app, owner);
+
+      expect(response.status).toBeGreaterThanOrEqual(400);
+      expect((await userRows(database)).rows).toHaveLength(0);
+      const workspaces = (await database.execute("SELECT id FROM organization")) as {
+        rows: unknown[];
+      };
+      expect(workspaces.rows).toHaveLength(0);
+    } finally {
+      await database.close();
+    }
+  });
   it("rejects the sign-up and leaves no user when the workspace creation fails", async () => {
     const database = createDatabase("");
     await database.migrate();

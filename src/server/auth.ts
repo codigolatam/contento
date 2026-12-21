@@ -61,41 +61,39 @@ const roles = {
   editor: ac.newRole(editorPermissions),
 };
 
-export const createPersonalWorkspace = async (adapter: Adapter, userId: string) => {
-  const user = await adapter.findOne<{ name: string; personalWorkspaceId: string | null }>({
-    model: "user",
-    where: [{ field: "id", value: userId }],
-  });
-  if (!user) return;
-  // The pointer is the stable link between an account and its personal workspace.
-  // It is written once, at account creation, and never replaced: slugs can be
-  // renamed and memberships can change, so neither identifies the account.
-  if (user.personalWorkspaceId) return;
-  const workspace = await adapter.create<
-    { name: string; slug: string; personal: boolean; createdAt: Date },
-    { id: string }
-  >({
+// La organización personal se inserta antes que la cuenta: no tiene clave foránea
+// hacia el usuario, así que la fila del usuario nace ya con su puntero.
+export const createPersonalWorkspace = async (adapter: Adapter, owner: { id: string; name: string }) => {
+  const workspaceId = crypto.randomUUID();
+  await adapter.create({
     model: "organization",
     data: {
-      name: user.name,
-      slug: `personal-${userId}`,
+      id: workspaceId,
+      name: owner.name,
+      slug: `personal-${owner.id}`,
       personal: true,
       createdAt: new Date(),
     },
+    forceAllowId: true,
   });
+  return workspaceId;
+};
+
+// La membresía de dueño va después de la cuenta, porque referencia al usuario.
+export const createOwnerMembership = async (adapter: Adapter, userId: string) => {
+  // La columna no admite nulos y la cuenta acaba de insertarse con su puntero.
+  const owner = (await adapter.findOne<{ personalWorkspaceId: string }>({
+    model: "user",
+    where: [{ field: "id", value: userId }],
+  })) as { personalWorkspaceId: string };
   await adapter.create({
     model: "member",
     data: {
-      organizationId: workspace.id,
+      organizationId: owner.personalWorkspaceId,
       userId,
       role: "owner",
       createdAt: new Date(),
     },
-  });
-  await adapter.update({
-    model: "user",
-    where: [{ field: "id", value: userId }],
-    update: { personalWorkspaceId: workspace.id },
   });
 };
 
@@ -116,7 +114,9 @@ export const deleteWorkspaceApiKeys = async (
 
 export const createAuth = (
   database: Database,
-  overrides?: { createPersonalWorkspace?: (adapter: Adapter, userId: string) => Promise<void> },
+  overrides?: {
+    createPersonalWorkspace?: (adapter: Adapter, owner: { id: string; name: string }) => Promise<string>;
+  },
 ) => {
   const options: BetterAuthOptions = {
     baseURL: process.env.BETTER_AUTH_URL ?? "http://localhost:3000",
@@ -165,15 +165,25 @@ export const createAuth = (
       apiKey({ references: "organization", rateLimit: { enabled: false } }),
     ],
     databaseHooks: {
+      user: {
+        create: {
+          before: async (user) => {
+            const { adapter: baseAdapter } = await instance.$context;
+            const adapter = await getCurrentAdapter(baseAdapter);
+            const id = crypto.randomUUID();
+            const personalWorkspaceId = await (
+              overrides?.createPersonalWorkspace ?? createPersonalWorkspace
+            )(adapter, { id, name: user.name });
+            return { data: { id, personalWorkspaceId } };
+          },
+        },
+      },
       account: {
         create: {
           before: async (account) => {
             const { adapter: baseAdapter } = await instance.$context;
             const adapter = await getCurrentAdapter(baseAdapter);
-            await (overrides?.createPersonalWorkspace ?? createPersonalWorkspace)(
-              adapter,
-              account.userId,
-            );
+            await createOwnerMembership(adapter, account.userId);
           },
         },
       },

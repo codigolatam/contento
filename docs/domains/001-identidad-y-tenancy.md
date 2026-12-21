@@ -14,7 +14,7 @@ Estado: modelo declarado en la propuesta 001 y en el PRD `docs/prd/001-fundacion
   - **Workspace:** frontera de tenant. Agrupa miembros, roles y datos de trabajo.
     - Ancla: `src/server/schema.ts` (tabla `organization`), `src/server/auth.ts` (plugin `organization` de better-auth en `createAuth`)
   - **Workspace personal:** workspace que se crea al registrar una cuenta. Es la identidad de la cuenta: lleva su nombre, puede renombrarse, no puede eliminarse y no admite invitaciones de ningún rol. La colaboración se hace en workspaces compartidos.
-    - Ancla: `src/server/schema.ts` (campo `personal` de `organization`), `src/server/auth.ts` (`createPersonalWorkspace` en `databaseHooks.account.create.before`, `organizationHooks.beforeDeleteOrganization`)
+    - Ancla: `src/server/schema.ts` (campo `personal` de `organization`), `src/server/auth.ts` (`createPersonalWorkspace` en `databaseHooks.user.create.before`, `createOwnerMembership` en `account.create.before`, `organizationHooks.beforeDeleteOrganization`)
   - **Rol:** permiso de un miembro dentro de un workspace. Por defecto, `owner`, `admin` y `member`; el dominio añade `autor` y `editor`.
     - Ancla: `src/server/auth.ts` (`createAccessControl` y `roles`, permisos declarados por recurso)
   - **Invitación:** solicitud por correo para unirse a un workspace con un rol. Caduca.
@@ -28,7 +28,7 @@ Estado: modelo declarado en la propuesta 001 y en el PRD `docs/prd/001-fundacion
   - Ancla: `src/server/schema.ts` para la cuenta, el workspace (`organization`), el miembro (`member`), la invitación (`invitation`), la clave de agente (`apikey`) y el evento (`event`).
 - **Invariantes:**
   - Toda cuenta tiene exactamente un workspace personal, creado dentro del mismo registro. Si la creación falla, el registro no se completa.
-    - Ancla: `src/server/auth.ts` (`createPersonalWorkspace` en `account.create.before`, dentro de la transacción del registro con `transaction: true`), verificado en `src/server/workspaces.test.ts`
+    - Ancla: `src/server/auth.ts` (`createPersonalWorkspace` en `user.create.before` y `createOwnerMembership` en `account.create.before`, dentro de la transacción del registro con `transaction: true`; `user.personal_workspace_id` es `NOT NULL`), verificado en `src/server/workspaces.test.ts`
   - El workspace personal no se puede eliminar; sí se puede renombrar.
     - Ancla: `src/server/auth.ts` (`organizationHooks.beforeDeleteOrganization` rechaza cuando `personal`), verificado en `src/server/workspaces.test.ts`
   - Un workspace personal no admite invitaciones de ningún rol: ni miembros ni owners adicionales.

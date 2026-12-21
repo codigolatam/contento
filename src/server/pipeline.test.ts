@@ -119,18 +119,6 @@ const insertManuscript = async (database: Database, workspaceId: string, pieceId
   return must(row);
 };
 
-const unapplyPostFoundationMigrations = (database: Database) =>
-  database.execute(
-    `DELETE FROM drizzle.__drizzle_migrations WHERE id NOT IN (SELECT id FROM drizzle.__drizzle_migrations ORDER BY id ASC LIMIT 4)`,
-  );
-
-const pointerOf = async (database: Database, userId: string) => {
-  const result = (await database.execute(
-    `SELECT personal_workspace_id AS pointer FROM "user" WHERE id = '${userId}'`,
-  )) as { rows: { pointer: string | null }[] };
-  return must(result.rows[0]).pointer;
-};
-
 const completePiece = async (
   app: Hono,
   auth: { cookie?: string; apiKey?: string },
@@ -324,74 +312,10 @@ describe("pipeline api", () => {
       expect(piece.workspaceId).toBe(session.workspaceId);
     });
 
-    it("restores pipeline access for pre-migration accounts via the backfill", async () => {
-      const session = await signup(app, owner);
-      const created = await post(app, "/api/pieces", { topic: "topic" }, { cookie: session.cookie });
-      expect(created.status).toBe(201);
-      await database.execute(
-        `UPDATE "user" SET personal_workspace_id = NULL WHERE id = '${session.userId}'`,
-      );
-
-      await unapplyPostFoundationMigrations(database);
-      await database.migrate();
-
-      expect(await pointerOf(database, session.userId)).toBe(session.workspaceId);
-      const res = await get(app, "/api/pieces", { cookie: session.cookie });
-      expect(res.status).toBe(200);
-    });
-
-    it("backfills the pointer when the personal workspace slug was renamed", async () => {
-      const session = await signup(app, owner);
-      const renamed = await post(
-        app,
-        "/api/auth/organization/update",
-        { organizationId: session.workspaceId, data: { slug: "renamed-studio" } },
-        { cookie: session.cookie },
-      );
-      expect(renamed.status).toBe(200);
-      await database.execute(
-        `UPDATE "user" SET personal_workspace_id = NULL WHERE id = '${session.userId}'`,
-      );
-
-      await unapplyPostFoundationMigrations(database);
-      await database.migrate();
-
-      expect(await pointerOf(database, session.userId)).toBe(session.workspaceId);
-      const res = await get(app, "/api/pieces", { cookie: session.cookie });
-      expect(res.status).toBe(200);
-    });
-
-    it("leaves the pointer unset when personal ownership is ambiguous", async () => {
-      const session = await signup(app, owner);
-      const renamed = await post(
-        app,
-        "/api/auth/organization/update",
-        { organizationId: session.workspaceId, data: { slug: "renamed-studio" } },
-        { cookie: session.cookie },
-      );
-      expect(renamed.status).toBe(200);
-      await database.execute(
-        `INSERT INTO organization (id, name, slug, personal, created_at) VALUES ('ws-other', 'Ada', 'other', true, now())`,
-      );
-      await database.execute(
-        `INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES ('m-other', 'ws-other', '${session.userId}', 'owner', now())`,
-      );
-      await database.execute(
-        `UPDATE "user" SET personal_workspace_id = NULL WHERE id = '${session.userId}'`,
-      );
-
-      await unapplyPostFoundationMigrations(database);
-      await database.migrate();
-
-      expect(await pointerOf(database, session.userId)).toBeNull();
-      const res = await get(app, "/api/pieces", { cookie: session.cookie });
-      expect(res.status).toBe(403);
-    });
-
-    it("rejects a session whose account has no personal workspace with 403", async () => {
+    it("rejects a session whose personal workspace membership is missing with 403", async () => {
       const session = await signup(app, owner);
       await database.execute(
-        `UPDATE "user" SET personal_workspace_id = NULL WHERE id = '${session.userId}'`,
+        `DELETE FROM member WHERE user_id = '${session.userId}' AND organization_id = '${session.workspaceId}'`,
       );
 
       const res = await get(app, "/api/pieces", { cookie: session.cookie });

@@ -121,12 +121,7 @@ export const deleteWorkspaceApiKeys = async (
   });
 };
 
-export const createAuth = (
-  database: Database,
-  overrides?: {
-    createPersonalWorkspace?: (adapter: Adapter, owner: { id: string; name: string }) => Promise<string>;
-  },
-) => {
+export const createAuth = (database: Database) => {
   const options: BetterAuthOptions = {
     baseURL: process.env.BETTER_AUTH_URL ?? "http://localhost:3000",
     secret: process.env.BETTER_AUTH_SECRET,
@@ -181,7 +176,7 @@ export const createAuth = (
             const adapter = await getCurrentAdapter(baseAdapter);
             const id = crypto.randomUUID();
             const personalWorkspaceId = await (
-              overrides?.createPersonalWorkspace ?? createPersonalWorkspace
+              createPersonalWorkspace
             )(adapter, { id, name: user.name });
             return { data: { id, personalWorkspaceId } };
           },

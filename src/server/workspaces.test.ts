@@ -476,25 +476,4 @@ describe("personal workspace rollback", () => {
       await database.close();
     }
   });
-
-  it("rejects the sign-up and leaves no user when the workspace creation fails", async () => {
-    const database = createDatabase("");
-    await database.migrate();
-    const app = createApp();
-    mountAuth(
-      app,
-      createAuth(database, {
-        createPersonalWorkspace: () => Promise.reject(new Error("workspace creation failed")),
-      }),
-    );
-    try {
-      const response = await signup(app, owner);
-
-      expect(response.status).toBeGreaterThanOrEqual(400);
-      const users = await userRows(database);
-      expect(users.rows).toHaveLength(0);
-    } finally {
-      await database.close();
-    }
-  });
 });

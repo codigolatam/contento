@@ -8,6 +8,10 @@ type Database = ReturnType<typeof createDatabase>;
 type Db = Database["db"];
 type Auth = ReturnType<typeof createAuth>;
 
+export interface ActorEnv {
+  Variables: { actor: Actor };
+}
+
 export interface Actor {
   kind: "session" | "api-key";
   id: string;
@@ -17,20 +21,6 @@ export interface Actor {
 export const actorLabel = (actor: Actor) =>
   `${actor.kind === "session" ? "user" : "api-key"}:${actor.id}`;
 
-interface SessionPayload {
-  session: { activeOrganizationId: string | null };
-  user: { id: string };
-}
-
-interface ApiKeyPayload {
-  valid: boolean;
-  key: { id: string; referenceId: string } | null;
-}
-
-interface ApiKeyApi {
-  verifyApiKey: (args: { body: { key: string } }) => Promise<ApiKeyPayload>;
-}
-
 type Resolution =
   | { ok: true; actor: Actor }
   | { ok: false; status: 401 | 403; error: string };
@@ -38,7 +28,7 @@ type Resolution =
 const UNAUTHORIZED: Resolution = { ok: false, status: 401, error: "unauthorized" };
 
 const sessionActor = async (auth: Auth, db: Db, headers: Headers): Promise<Resolution | null> => {
-  const result = (await auth.api.getSession({ headers })) as SessionPayload | null;
+  const result = await auth.api.getSession({ headers });
   if (!result) return null;
   const { user } = result;
   const activeOrganizationId = result.session.activeOrganizationId;
@@ -78,7 +68,7 @@ const sessionActor = async (auth: Auth, db: Db, headers: Headers): Promise<Resol
 const apiKeyActor = async (auth: Auth, headers: Headers): Promise<Resolution> => {
   const key = headers.get("x-api-key");
   if (!key) return UNAUTHORIZED;
-  const result = await (auth.api as unknown as ApiKeyApi).verifyApiKey({ body: { key } });
+  const result = await auth.api.verifyApiKey({ body: { key } });
   const verified = result.valid ? result.key : null;
   if (!verified) return UNAUTHORIZED;
   return {

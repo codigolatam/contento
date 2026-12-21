@@ -354,6 +354,20 @@ describe("personal workspace membership", () => {
     await database.close();
   });
 
+  it("refuses to link an account to a user that does not exist", async () => {
+    const { internalAdapter } = await authInstance.$context;
+
+    await expect(
+      internalAdapter.createAccount({
+        userId: "missing-user",
+        providerId: "linked-provider",
+        accountId: "orphan-account",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      }),
+    ).rejects.toThrow();
+  });
+
   it("lists the user once as owner after a second account is linked to them", async () => {
     const response = await signup(app, owner);
     const cookie = sessionCookie(response);

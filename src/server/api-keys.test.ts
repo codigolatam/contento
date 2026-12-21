@@ -67,28 +67,8 @@ interface CreatedKey {
   rateLimitEnabled: boolean;
 }
 
-interface VerifyResult {
-  valid: boolean;
-  error: { code?: string } | null;
-  key: { referenceId: string; permissions: Record<string, string[]> | null } | null;
-}
-
-interface ApiKeyApi {
-  verifyApiKey: (args: { body: { key: string } }) => Promise<VerifyResult>;
-  createApiKey: (args: {
-    body: {
-      organizationId: string;
-      userId: string;
-      name?: string;
-      permissions?: Record<string, string[]>;
-    };
-  }) => Promise<CreatedKey>;
-}
-
-const apiKeyApi = (authInstance: Auth) => authInstance.api as unknown as ApiKeyApi;
-
-const verifyKey = (authInstance: Auth, key: string): Promise<VerifyResult> =>
-  apiKeyApi(authInstance).verifyApiKey({ body: { key } });
+const verifyKey = (authInstance: Auth, key: string) =>
+  authInstance.api.verifyApiKey({ body: { key } });
 
 const ownerWorkspace = async (app: Hono, credentials: typeof owner) => {
   const response = await signup(app, credentials);
@@ -158,7 +138,7 @@ describe("api keys", () => {
     );
     expect(byClient.status).toBeGreaterThanOrEqual(400);
 
-    const apiKey = await apiKeyApi(authInstance).createApiKey({
+    const apiKey = await authInstance.api.createApiKey({
       body: {
         organizationId: workspaceId,
         userId,

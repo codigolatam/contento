@@ -1,6 +1,5 @@
 import type { Context, Hono } from "hono";
-import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { actorLabel, actorMiddleware, type Actor } from "./actor";
+import { actorLabel, actorMiddleware, type Actor, type ActorEnv } from "./actor";
 import type { createAuth } from "./auth";
 import type { createDatabase } from "./database";
 import {
@@ -28,30 +27,35 @@ type Auth = ReturnType<typeof createAuth>;
 const PIECE_FIELD_KEYS = ["topic", "readerQuestion", "angle"] as const;
 
 const handle =
-  (fn: (c: Context) => Promise<Response>) =>
-  async (c: Context) => {
+  (fn: (c: Context<ActorEnv>) => Promise<Response>) =>
+  async (c: Context<ActorEnv>) => {
     try {
       return await fn(c);
     } catch (error) {
       if (error instanceof HttpError) {
-        return c.json({ error: error.error, ...(error.details ?? {}) }, error.status as ContentfulStatusCode);
+        return c.json({ error: error.error, ...(error.details ?? {}) }, error.status);
       }
       throw error;
     }
   };
 
-const parseBody = async (c: Context): Promise<Record<string, unknown>> => {
+const parseBody = async (c: Context<ActorEnv>): Promise<Record<string, unknown>> => {
   let body: unknown;
   try {
     body = await c.req.json();
   } catch {
     throw new HttpError(400, "invalid_json");
   }
-  if (body === null || typeof body !== "object" || Array.isArray(body)) {
-    throw new HttpError(400, "invalid_json");
-  }
-  return body as Record<string, unknown>;
+  if (!isRecord(body)) throw new HttpError(400, "invalid_json");
+  return body;
 };
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+const isStringArray = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+
 
 const pieceFields = (body: Record<string, unknown>): PieceFields => {
   const fields: PieceFields = {};
@@ -64,9 +68,9 @@ const pieceFields = (body: Record<string, unknown>): PieceFields => {
   return fields;
 };
 
-const actor = (c: Context): Actor => c.get("actor") as Actor;
+const actor = (c: Context<ActorEnv>): Actor => c.get("actor");
 
-const param = (c: Context, name: string) => String(c.req.param(name));
+const param = (c: Context<ActorEnv>, name: string) => String(c.req.param(name));
 
 export const mountPipeline = (app: Hono, deps: { db: Db; auth: Auth }) => {
   const { db, auth } = deps;
@@ -147,10 +151,7 @@ export const mountPipeline = (app: Hono, deps: { db: Db; auth: Auth }) => {
       if (typeof body.body !== "string" || body.body.trim() === "") {
         throw new HttpError(400, "invalid_body");
       }
-      if (
-        pieceIds !== undefined &&
-        (!Array.isArray(pieceIds) || pieceIds.some((id) => typeof id !== "string"))
-      ) {
+      if (pieceIds !== undefined && !isStringArray(pieceIds)) {
         throw new HttpError(400, "invalid_piece_ids");
       }
       const row = await createDocument(
@@ -159,7 +160,7 @@ export const mountPipeline = (app: Hono, deps: { db: Db; auth: Auth }) => {
           workspaceId: actor(c).workspaceId,
           title,
           body: body.body,
-          pieceIds: pieceIds as string[] | undefined,
+          pieceIds,
         },
         actorLabel(actor(c)),
       );

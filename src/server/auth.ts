@@ -1,5 +1,6 @@
 import { APIError, betterAuth, getCurrentAdapter } from "better-auth";
 import type { BetterAuthOptions } from "better-auth";
+import type { DBTransactionAdapter } from "@better-auth/core/db/adapter";
 import type { GenericEndpointContext } from "@better-auth/core";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { organization } from "better-auth/plugins";
@@ -10,7 +11,6 @@ import type { Hono } from "hono";
 import { createDatabase } from "./database";
 
 type Database = ReturnType<typeof createDatabase>;
-type Adapter = Awaited<ReturnType<typeof getCurrentAdapter>>;
 
 const ac = createAccessControl({
   ...defaultStatements,
@@ -63,7 +63,10 @@ const roles = {
 
 // La organización personal se inserta antes que la cuenta: no tiene clave foránea
 // hacia el usuario, así que la fila del usuario nace ya con su puntero.
-export const createPersonalWorkspace = async (adapter: Adapter, owner: { id: string; name: string }) => {
+export const createPersonalWorkspace = async <O extends BetterAuthOptions>(
+  adapter: DBTransactionAdapter<O>,
+  owner: { id: string; name: string },
+) => {
   const workspaceId = crypto.randomUUID();
   await adapter.create({
     model: "organization",
@@ -80,12 +83,17 @@ export const createPersonalWorkspace = async (adapter: Adapter, owner: { id: str
 };
 
 // La membresía de dueño va después de la cuenta, porque referencia al usuario.
-export const createOwnerMembership = async (adapter: Adapter, userId: string) => {
-  // La columna no admite nulos y la cuenta acaba de insertarse con su puntero.
-  const owner = (await adapter.findOne<{ personalWorkspaceId: string }>({
+export const createOwnerMembership = async <O extends BetterAuthOptions>(
+  adapter: DBTransactionAdapter<O>,
+  userId: string,
+) => {
+  const owner = await adapter.findOne<{ personalWorkspaceId: string }>({
     model: "user",
     where: [{ field: "id", value: userId }],
-  })) as { personalWorkspaceId: string };
+  });
+  if (!owner) {
+    throw new APIError("INTERNAL_SERVER_ERROR", { message: "account owner not found" });
+  }
   // Una segunda cuenta del mismo usuario no duplica la membresía de dueño.
   const existing = await adapter.findOne<{ id: string }>({
     model: "member",
@@ -122,7 +130,7 @@ export const deleteWorkspaceApiKeys = async (
 };
 
 export const createAuth = (database: Database) => {
-  const options: BetterAuthOptions = {
+  const options = {
     baseURL: process.env.BETTER_AUTH_URL ?? "http://localhost:3000",
     secret: process.env.BETTER_AUTH_SECRET,
     database: drizzleAdapter(database.db, { provider: "pg", transaction: true }),
@@ -171,9 +179,9 @@ export const createAuth = (database: Database) => {
     databaseHooks: {
       user: {
         create: {
-          before: async (user) => {
+          before: async (user): Promise<{ data: { id: string; personalWorkspaceId: string } }> => {
             const { adapter: baseAdapter } = await instance.$context;
-            const adapter = await getCurrentAdapter(baseAdapter);
+            const adapter = await getCurrentAdapter<typeof options>(baseAdapter);
             const id = crypto.randomUUID();
             const personalWorkspaceId = await (
               createPersonalWorkspace
@@ -186,13 +194,13 @@ export const createAuth = (database: Database) => {
         create: {
           before: async (account) => {
             const { adapter: baseAdapter } = await instance.$context;
-            const adapter = await getCurrentAdapter(baseAdapter);
+            const adapter = await getCurrentAdapter<typeof options>(baseAdapter);
             await createOwnerMembership(adapter, account.userId);
           },
         },
       },
     },
-  };
+  } satisfies BetterAuthOptions;
   const instance = betterAuth(options);
   return instance;
 };

@@ -1,3 +1,4 @@
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import assert from "node:assert";
 import { randomUUID } from "node:crypto";
 import { and, asc, eq } from "drizzle-orm";
@@ -36,7 +37,7 @@ export type Requirement = (typeof REQUIREMENTS)[number]["id"];
 
 export class HttpError extends Error {
   constructor(
-    readonly status: number,
+    readonly status: ContentfulStatusCode,
     readonly error: string,
     readonly details?: Record<string, unknown>,
   ) {

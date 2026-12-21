@@ -26,24 +26,6 @@ interface Session {
   workspaceId: string;
 }
 
-interface ApiKey {
-  id: string;
-  key: string;
-  referenceId: string;
-}
-
-interface ApiKeyApi {
-  verifyApiKey: (args: { body: { key: string } }) => Promise<{
-    valid: boolean;
-    key: { id: string; referenceId: string } | null;
-  }>;
-  createApiKey: (args: {
-    body: { organizationId: string; userId: string; name?: string };
-  }) => Promise<ApiKey>;
-}
-
-const apiKeyApi = (authInstance: Auth) => authInstance.api as unknown as ApiKeyApi;
-
 const must = <T>(value: T | null | undefined): T => {
   if (value === null || value === undefined) throw new Error("expected a defined value");
   return value;
@@ -97,7 +79,7 @@ const createWorkspace = async (app: Hono, cookie: string, name: string, slug: st
 };
 
 const createAgentKey = (authInstance: Auth, session: Session, name = "agent") =>
-  apiKeyApi(authInstance).createApiKey({
+  authInstance.api.createApiKey({
     body: { organizationId: session.workspaceId, userId: session.userId, name },
   });
 

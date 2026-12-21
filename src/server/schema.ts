@@ -8,6 +8,9 @@ import {
   bigserial,
   jsonb,
   index,
+  uniqueIndex,
+  primaryKey,
+  check,
 } from "drizzle-orm/pg-core";
 
 export const user = pgTable("user", {
@@ -16,6 +19,11 @@ export const user = pgTable("user", {
   email: text("email").notNull().unique(),
   emailVerified: boolean("email_verified").default(false).notNull(),
   image: text("image"),
+  // Toda cuenta nace con su espacio personal: el puntero no admite nulos y el
+  // espacio no se puede borrar mientras una cuenta lo apunte.
+  personalWorkspaceId: text("personal_workspace_id")
+    .notNull()
+    .references(() => organization.id, { onDelete: "restrict" }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at")
     .defaultNow()
@@ -109,6 +117,8 @@ export const member = pgTable(
   (table) => [
     index("member_organizationId_idx").on(table.organizationId),
     index("member_userId_idx").on(table.userId),
+    // Un usuario tiene como mucho una membresía por workspace.
+    uniqueIndex("member_organization_user_unique").on(table.organizationId, table.userId),
   ],
 );
 
@@ -175,10 +185,80 @@ export const event = pgTable(
     entityId: text("entity_id").notNull(),
     type: text("type").notNull(),
     actor: text("actor").notNull(),
-    occurredAt: timestamp("occurred_at").defaultNow().notNull(),
+    workspaceId: text("workspace_id").notNull(),
+    occurredAt: timestamp("occurred_at").default(sql`clock_timestamp()`).notNull(),
     data: jsonb("data").notNull().default(sql`'{}'::jsonb`),
   },
-  (table) => [index("event_entity_idx").on(table.entityType, table.entityId)],
+  (table) => [
+    index("event_entity_idx").on(table.entityType, table.entityId),
+    index("event_workspace_idx").on(table.workspaceId),
+  ],
+);
+
+export const piece = pgTable(
+  "piece",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    status: text("status").notNull().default("proposal"),
+    topic: text("topic").notNull(),
+    readerQuestion: text("reader_question"),
+    angle: text("angle"),
+    fieldsFrozen: boolean("fields_frozen").default(false).notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .$onUpdate(() => /* @__PURE__ */ new Date())
+      .notNull(),
+  },
+  (table) => [index("piece_workspace_status_idx").on(table.workspaceId, table.status)],
+);
+
+export const document = pgTable(
+  "document",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    title: text("title").notNull(),
+    body: text("body"),
+    frozen: boolean("frozen").default(false).notNull(),
+    pieceId: text("piece_id").references(() => piece.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .$onUpdate(() => /* @__PURE__ */ new Date())
+      .notNull(),
+  },
+  (table) => [
+    index("document_workspace_type_idx").on(table.workspaceId, table.type),
+    index("document_piece_idx").on(table.pieceId),
+    uniqueIndex("document_manuscript_piece_unique")
+      .on(table.pieceId)
+      .where(sql`type = 'manuscript'`),
+    check("document_manuscript_requires_piece", sql`type <> 'manuscript' OR piece_id IS NOT NULL`),
+  ],
+);
+
+export const pieceDocument = pgTable(
+  "piece_document",
+  {
+    pieceId: text("piece_id")
+      .notNull()
+      .references(() => piece.id, { onDelete: "cascade" }),
+    documentId: text("document_id")
+      .notNull()
+      .references(() => document.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.pieceId, table.documentId] }),
+    index("piece_document_document_idx").on(table.documentId),
+  ],
 );
 
 export const userRelations = relations(user, ({ many }) => ({
@@ -226,5 +306,32 @@ export const invitationRelations = relations(invitation, ({ one }) => ({
   user: one(user, {
     fields: [invitation.inviterId],
     references: [user.id],
+  }),
+}));
+
+export const pieceRelations = relations(piece, ({ one, many }) => ({
+  workspace: one(organization, {
+    fields: [piece.workspaceId],
+    references: [organization.id],
+  }),
+  documents: many(pieceDocument),
+}));
+
+export const documentRelations = relations(document, ({ one, many }) => ({
+  workspace: one(organization, {
+    fields: [document.workspaceId],
+    references: [organization.id],
+  }),
+  pieces: many(pieceDocument),
+}));
+
+export const pieceDocumentRelations = relations(pieceDocument, ({ one }) => ({
+  piece: one(piece, {
+    fields: [pieceDocument.pieceId],
+    references: [piece.id],
+  }),
+  document: one(document, {
+    fields: [pieceDocument.documentId],
+    references: [document.id],
   }),
 }));

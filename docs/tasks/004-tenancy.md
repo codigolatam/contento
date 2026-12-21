@@ -74,13 +74,13 @@ Establecer el workspace como frontera de tenant mediante el plugin de organizaci
   - Aporta: transacciones reales (sin ella no hay atomicidad posible) y los roles de dominio; `owner`, `admin` y `member` quedan administrando la organización, `autor` y `editor` sin permisos de administración.
 - [x] Añadir el campo `personal` (booleano) a `organization` con `schema.additionalFields` del plugin, y bloquear el borrado cuando `personal` sea `true` con `organizationHooks.beforeDeleteOrganization` lanzando `APIError`.
   - Aporta: el invariante «el workspace personal no se elimina» y la marca que lo distingue de los adicionales, que sí se pueden borrar y renombrar.
-- [x] Crear el workspace personal en `databaseHooks.account.create.before`: dentro de la transacción del registro (el usuario ya existe en ese punto), usando `getCurrentAdapter()` para insertar `organization` y `member` con rol `owner`; nombre del usuario como nombre y slug único derivado del id de usuario.
+- [x] Crear el workspace personal en `databaseHooks.user.create.before` (la organización) y la membresía de dueño en `databaseHooks.account.create.before`, dentro de la transacción del registro, usando `getCurrentAdapter()`; nombre del usuario como nombre y slug único derivado del id de usuario.
   - Aporta: la atomicidad que exige el criterio: si la creación falla, la excepción revierte todo el registro. Un guard (si ya tiene workspace personal) lo mantiene idempotente para cuentas futuras vinculadas.
 - [x] Regenerar `schema.ts` con `npx auth generate`, revisar el diff y emitir la migración con `drizzle-kit generate`.
   - Aporta: las tablas `organization`, `member`, `invitation` (y las que el CLI emita) sin escribir el esquema a mano.
 - [x] Montar invitaciones por API: los endpoints del plugin ya quedan bajo `/api/auth/*`; `invitationExpiresIn` configurable. Sin envío de correo real (no hay mailer): la invitación se crea dirigida a un correo y el invitado la acepta autenticado.
   - Aporta: CU-3 completo por API, sin meter un servicio externo al alcance.
-- [x] Extraer la creación del workspace personal a una función inyectable (`createAuth(database, overrides?)`) para probar el rollback con un fallo real.
+- [x] Extraer la creación del workspace personal a una función; el rollback se prueba con un disparador de base de datos sobre `member`.
   - Aporta: la prueba del invariante sin depender de provocar errores internos.
 - [x] Verificar el flujo completo contra Postgres 15 real durante la tarea; no queda en la suite.
   - Aporta: el criterio de producción (D002) sin acoplar la suite.
@@ -98,13 +98,13 @@ Establecer el workspace como frontera de tenant mediante el plugin de organizaci
 
 ## Desviaciones
 
-- El workspace personal se crea en `databaseHooks.account.create.before`, no en un hook de creación de usuario como sugiere el procedimiento. La verificación en el código de better-auth 1.7.14 muestra que los hooks `create.after` se encolan con `queueAfterTransactionHook` y corren tras el commit, mientras que los `create.before` corren dentro de la transacción; `account.create.before` (disparado por `linkAccount`) es el primer punto donde el usuario ya existe dentro de ella. Las escrituras usan `getCurrentAdapter` (export público) sobre `instance.$context` para quedarse en la transacción.
+- La organización personal se crea en `databaseHooks.user.create.before` y la membresía de dueño en `databaseHooks.account.create.before`. Ambos corren dentro de la transacción del registro; `create.after` se encola con `queueAfterTransactionHook` y corre tras el commit, así que no sirve para escrituras que deban ser atómicas. La organización va antes que el usuario porque el puntero es `NOT NULL` y la clave foránea exige que exista.
 - `drizzleAdapter` recibe `transaction: true`: sin ella `getBaseAdapter` parchea `adapter.transaction` con un no-op y el registro no tendría atomicidad.
 - La opción `roles` del plugin sustituye a `defaultRoles`, así que la configuración expande `...defaultRoles` y añade `autor` y `editor` con permisos de nivel miembro (los `owner`, `admin` y `member` por defecto administran la organización).
 - El slug del workspace personal es `personal-<userId>`: único por construcción e insensible a nombres repetidos.
 - `personal` se declara como `additionalField` con `input: false` para que la API no pueda crear ni convertir workspaces personales; el borrado se bloquea en `organizationHooks.beforeDeleteOrganization`.
 - No se envía correo de invitación (no hay mailer); el envío queda pendiente por decisión del usuario. `invitationExpiresIn` queda en el valor por defecto del plugin (48 h); la caducidad se prueba actualizando `expires_at` directamente.
-- `createAuth` acepta `overrides` con `createPersonalWorkspace` inyectable para probar el rollback con un fallo real.
+- La atomicidad del registro se prueba con un disparador de base de datos sobre `member` que hace fallar la membresía de dueño (`workspaces.test.ts`); `createAuth` ya no acepta `overrides`.
 - `organization.metadata` se mantiene aunque no tiene uso: se evaluó eliminarla por petición del usuario, pero el plugin la declara campo núcleo del modelo `organization` y su validación de esquema en tiempo de ejecución exige la columna —quitarla obligaba a `advanced.database.validateSchema: false`, que desactiva la comprobación para todo el esquema—, así que el usuario decidió conservarla (commit revertido).
 
 ## Verificación manual

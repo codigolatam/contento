@@ -6,15 +6,15 @@ Identificar a las personas y a los agentes que trabajan en Contento y delimitar 
 
 ## Referencia del modelo
 
-Estado: modelo declarado en la propuesta 001 y en el PRD `docs/prd/001-fundacion.md`. Todos los conceptos del modelo existen en código; el evento es infraestructura operativa sin consumidor todavía.
+Estado: modelo declarado en la propuesta 001 y en el PRD `docs/prd/001-fundacion.md`. Todos los conceptos del modelo existen en código; el evento tiene productores en el pipeline y lectura por API para las piezas (`GET /api/pieces/:id/events`).
 
 - **Lenguaje ubicuo:**
   - **Cuenta:** persona o agente con identidad propia que accede al sistema con correo y contraseña.
     - Ancla: `src/server/schema.ts` (tablas `user`, `session`, `account` y `verification`, generadas por el CLI), `src/server/auth.ts` (`createAuth`, `mountAuth`)
   - **Workspace:** frontera de tenant. Agrupa miembros, roles y datos de trabajo.
     - Ancla: `src/server/schema.ts` (tabla `organization`), `src/server/auth.ts` (plugin `organization` de better-auth en `createAuth`)
-  - **Workspace personal:** workspace que se crea al registrar una cuenta. Su propietario es la cuenta, lleva su nombre, puede renombrarse y no puede eliminarse.
-    - Ancla: `src/server/schema.ts` (campo `personal` de `organization`), `src/server/auth.ts` (`createPersonalWorkspace` en `databaseHooks.account.create.before`, `organizationHooks.beforeDeleteOrganization`)
+  - **Workspace personal:** workspace que se crea al registrar una cuenta. Es la identidad de la cuenta: lleva su nombre, puede renombrarse, no puede eliminarse y no admite invitaciones de ningún rol. La colaboración se hace en workspaces compartidos.
+    - Ancla: `src/server/schema.ts` (campo `personal` de `organization`), `src/server/auth.ts` (`createPersonalWorkspace` en `databaseHooks.user.create.before`, `createOwnerMembership` en `account.create.before`, `organizationHooks.beforeDeleteOrganization`)
   - **Rol:** permiso de un miembro dentro de un workspace. Por defecto, `owner`, `admin` y `member`; el dominio añade `autor` y `editor`.
     - Ancla: `src/server/auth.ts` (`createAccessControl` y `roles`, permisos declarados por recurso)
   - **Invitación:** solicitud por correo para unirse a un workspace con un rol. Caduca.
@@ -28,9 +28,13 @@ Estado: modelo declarado en la propuesta 001 y en el PRD `docs/prd/001-fundacion
   - Ancla: `src/server/schema.ts` para la cuenta, el workspace (`organization`), el miembro (`member`), la invitación (`invitation`), la clave de agente (`apikey`) y el evento (`event`).
 - **Invariantes:**
   - Toda cuenta tiene exactamente un workspace personal, creado dentro del mismo registro. Si la creación falla, el registro no se completa.
-    - Ancla: `src/server/auth.ts` (`createPersonalWorkspace` en `account.create.before`, dentro de la transacción del registro con `transaction: true`), verificado en `src/server/workspaces.test.ts`
+    - Ancla: `src/server/auth.ts` (`createPersonalWorkspace` en `user.create.before` y `createOwnerMembership` en `account.create.before`, dentro de la transacción del registro con `transaction: true`; `user.personal_workspace_id` es `NOT NULL`), verificado en `src/server/workspaces.test.ts`
+  - Un usuario aparece como máximo una vez en cada workspace, con un único rol.
+    - Ancla: `src/server/schema.ts` (índice único `member_organization_user_unique`), `src/server/auth.ts` (`createOwnerMembership` es idempotente), verificado en `src/server/workspaces.test.ts`
   - El workspace personal no se puede eliminar; sí se puede renombrar.
     - Ancla: `src/server/auth.ts` (`organizationHooks.beforeDeleteOrganization` rechaza cuando `personal`), verificado en `src/server/workspaces.test.ts`
+  - Un workspace personal no admite invitaciones de ningún rol: ni miembros ni owners adicionales.
+    - Ancla: `src/server/auth.ts` (`organizationHooks.beforeCreateInvitation`), verificado en `src/server/workspaces.test.ts` («personal workspace invitations») y `src/server/pipeline.test.ts`.
   - Un miembro no lee datos de otro workspace.
     - Ancla: `src/server/workspaces.test.ts` (rechazo de `get-full-organization` ajeno y `listOrganizations` solo propias)
   - Una invitación caducada no se acepta.
@@ -41,7 +45,7 @@ Estado: modelo declarado en la propuesta 001 y en el PRD `docs/prd/001-fundacion
     - Ancla: `src/server/events.ts` (la superficie exportada es solo `recordEvent` y `listEvents`; `eventTypePattern` valida el formato —dos segmentos en minúsculas unidos por punto—), verificado en `src/server/events.test.ts`
 - **Operaciones:**
   - Registrar cuenta (crea su workspace personal), acceder, cerrar sesión.
-    - Ancla: `src/server/auth.ts` (`mountAuth`, rutas `/api/auth/*`; el workspace personal en `databaseHooks.account.create.before`), verificado en `src/server/auth.test.ts` y `src/server/workspaces.test.ts`.
+    - Ancla: `src/server/auth.ts` (`mountAuth`, rutas `/api/auth/*`; el workspace personal en `databaseHooks.user.create.before` y su membresía en `databaseHooks.account.create.before`), verificado en `src/server/auth.test.ts` y `src/server/workspaces.test.ts`.
   - Crear workspace, invitar miembro, aceptar invitación, asignar rol.
     - Ancla: endpoints `/api/auth/organization/*` del plugin, verificado en `src/server/workspaces.test.ts`. Sin envío de correo: la invitación se crea dirigida a un correo y el invitado la acepta autenticado.
   - Crear, listar, verificar y eliminar clave de agente.
@@ -63,6 +67,6 @@ El dominio responde a quién actúa y en qué espacio. Todo lo demás de Content
 
 ## Estado de salud
 
-- Última revisión: 2026-11-20
+- Última revisión: 2026-12-21
 - Divergencias conocidas:
-  - Las cuentas, los workspaces (con el personal y sus roles `autor`/`editor`), las invitaciones, la clave de agente y el evento existen en código (`organization`, `member`, `invitation`, `apikey` y `event` en `src/server/schema.ts`; plugins `organization` y `apiKey` con sus hooks en `src/server/auth.ts`; `recordEvent`/`listEvents` en `src/server/events.ts`; verificado en `src/server/workspaces.test.ts`, `src/server/api-keys.test.ts` y `src/server/events.test.ts`). El evento no tiene consumidor todavía —el primero será la propuesta 002, como declara el propio modelo—.
+  - Las cuentas, los workspaces (con el personal y sus roles `autor`/`editor`), las invitaciones, la clave de agente y el evento existen en código (`organization`, `member`, `invitation`, `apikey` y `event` en `src/server/schema.ts`; plugins `organization` y `apiKey` con sus hooks en `src/server/auth.ts`; `recordEvent`/`listEvents` en `src/server/events.ts`; verificado en `src/server/workspaces.test.ts`, `src/server/api-keys.test.ts` y `src/server/events.test.ts`). El evento ya tiene productores (`/api/pieces`, `/api/resources`) y lectura por API para las piezas (`GET /api/pieces/:id/events`); el borrado de un recurso suelto se registra en el propio recurso, sin ruta de lectura.

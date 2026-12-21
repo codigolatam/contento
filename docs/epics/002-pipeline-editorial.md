@@ -56,37 +56,77 @@ permite reconstruir por qué la pieza avanzó, se frenó o murió.
 - **Dependencias:** 010 sienta la resolución de actor, el modelo
   y la primera puerta; 014 monta la primera superficie con datos
   sobre esa API; 011 reutiliza la ficha congelada en la vista de
-  redacción; 012 cierra los movimientos hacia atrás y expone el
-  rastro de la pieza por la API; 013 solo necesita la API de
+  redacción; 012 cierra los movimientos hacia atrás y añade el motivo al rastro (la lectura por HTTP ya existe desde 010); 013 solo necesita la API de
   recursos y enlaces.
 - **Decisiones transversales (ya tomadas):**
   - La resolución de actor —persona por sesión o agente por clave
     de API, ambas hacia workspace— es infraestructura transversal
     que nace en 010; todas las rutas de dominio se montan sobre
-    ella.
-  - El `documento` lleva un `tipo` (`recurso`, `manuscrito`) que
-    declara su función, no su fase; diseñado pensando en el
-    versionado que la propuesta 003 añadirá.
+    ella. Las claves de API del workspace tienen permiso amplio
+    implícito para preparar y escribir —las puertas ya están
+    protegidas por exigir sesión—; los permisos granulares quedan
+    fuera del MVP.
+  - El `documento` lleva un `tipo` que declara su función —no su
+    fase—: `recurso` (material de soporte compartible) y
+    `manuscrito` (el texto de la pieza, lo mismo en escritura que
+    aprobado); diseñado pensando en el versionado que la
+    propuesta 003 añadirá. La fase la llevan `frozen` y el estado
+    de la pieza, nunca el tipo.
+  - El manuscrito es propiedad de su pieza: la relación es
+    directa, uno-a-uno y está protegida por el esquema —no es
+    una fila más de la tabla de enlace—, nace en
+    `empezar_redaccion`, nunca puede desligarse y se archiva con
+    la pieza al descartarla. La tabla de enlace pieza↔documento
+    queda solo para recursos, que sí son compartibles.
+  - El título del manuscrito nace copiando el tema de la pieza y
+    se mantiene sincronizado: cambiar uno cambia el otro.
   - El enum de estados incluye `descartada` desde el principio.
   - La ficha en `propuesta` es la pantalla de maduración.
   - Congelación: los campos al aprobar la idea, el manuscrito al
     aprobar el borrador; los recursos nunca se congelan.
   - Puertas y movimientos hacia atrás o descarte: solo actor de
     sesión (cualquier miembro del workspace; `403` a clave de
-    API). Todo lo demás lo puede hacer el agente. Quitar el soporte de
-    una pieza aprobada, incluido borrar un recurso que la sostiene,
-    también exige sesión.
-  - Cada transición y el alta quedan en el rastro de la pieza con
-    su actor; retroceso, reapertura y descarte llevan motivo.
-  - `empezar_redaccion` es idempotente y solo opera desde
-    `idea aprobada`.
-  - La madurez `n/4` la calcula el servidor.
+    API). Todo lo demás lo puede hacer el agente.
+  - Cada transición y el alta registran evento con actor;
+    retroceso, reapertura y descarte llevan motivo no vacío.
+    Los eventos llevan `workspace_id` para análisis posterior y
+    una vista de auditoría del workspace.
+  - La aprobación de la idea registra en el evento un snapshot
+    del soporte que cumplía la puerta —ids, títulos y número de
+    recursos—: la evidencia de por qué avanzó no depende de que
+    los recursos sigan existiendo o ligados.
+  - Ligar, desligar y borrar recursos registran evento con
+    snapshot del recurso: el rastro de la pieza no desaparece
+    cuando el recurso se borra, aunque la relación viva sí.
+  - `empezar_redaccion` crea el manuscrito —o retoma el
+    conservado tras un retroceso— y pasa a `en redacción` desde
+    `idea aprobada`; invocado en
+    `en redacción` es un no-op idempotente que devuelve el
+    manuscrito existente; en `propuesta`, `lista` o `descartada`
+    se rechaza.
+  - `descartada` es totalmente inmutable: ni campos, ni
+    relaciones, ni manuscrito admiten mutación —es archivo, no
+    editable por otra vía—.
+  - La madurez `n/4` la calcula el servidor y es una medida de
+    preparación para la puerta: la muestran las tarjetas en
+    `propuesta`; una pieza aprobada no «desmadura» visualmente
+    si su soporte cambia después.
+  - El recurso exige título y nota no vacíos: un título sin
+    contenido no cuenta como soporte suficiente.
   - El editor del manuscrito es un `textarea` plano.
+  - La columna final se nombra «lista para exportar»; no hay
+    gesto de salida en esta épica.
+  - La interfaz muestra siempre el workspace efectivo; si la
+    sesión cae al personal por fallback, se ve que es el
+    personal.
+
+- **Decisiones del recorte de MVP:**
   - Aprobar el borrador deja en el rastro el texto aprobado tal como
     estaba.
-  - Editar un recurso ligado deja en el rastro su versión anterior,
-    igual que ligar, desligar y borrar.
+  - Editar un recurso ligado deja en el rastro su versión anterior.
   - La copia en Markdown de una pieza `lista` no cambia su estado.
+  - Sin escritura paralela en esta fase: el manuscrito no tiene control
+    de concurrencia.
 
 ## Criterio de cierre
 

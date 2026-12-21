@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Hono } from "hono";
 import { createApp } from "./app";
-import { createAuth, createPersonalWorkspace, mountAuth } from "./auth";
+import { createAuth, mountAuth } from "./auth";
 import { createDatabase } from "./database";
 
 type Database = ReturnType<typeof createDatabase>;
@@ -44,6 +44,14 @@ const getFullWorkspace = (app: Hono, cookie: string, organizationId: string) =>
 
 const createWorkspace = (app: Hono, cookie: string, name: string, slug: string) =>
   jsonPost(app, "/api/auth/organization/create", { name, slug }, cookie);
+
+// Personal workspaces accept no invitations, so role-based invitations need a shared one.
+const sharedWorkspace = async (app: Hono, cookie: string) => {
+  const created = (await (await createWorkspace(app, cookie, "Shared", "shared")).json()) as {
+    id: string;
+  };
+  return created.id;
+};
 
 const invite = (app: Hono, cookie: string, organizationId: string, email: string, role: string) =>
   jsonPost(app, "/api/auth/organization/invite-member", { organizationId, email, role }, cookie);
@@ -122,10 +130,7 @@ describe("workspaces", () => {
     const ownerCookie = sessionCookie(ownerResponse);
     const autorResponse = await signup(app, autor);
     const autorCookie = sessionCookie(autorResponse);
-    const workspaces = (await (await listWorkspaces(app, ownerCookie)).json()) as {
-      id: string;
-    }[];
-    const workspaceId = must(workspaces[0]).id;
+    const workspaceId = await sharedWorkspace(app, ownerCookie);
 
     const inviteResponse = await invite(app, ownerCookie, workspaceId, autor.email, "autor");
     expect(inviteResponse.ok).toBe(true);
@@ -146,10 +151,7 @@ describe("workspaces", () => {
     const ownerCookie = sessionCookie(ownerResponse);
     const editorResponse = await signup(app, editor);
     const editorCookie = sessionCookie(editorResponse);
-    const workspaces = (await (await listWorkspaces(app, ownerCookie)).json()) as {
-      id: string;
-    }[];
-    const workspaceId = must(workspaces[0]).id;
+    const workspaceId = await sharedWorkspace(app, ownerCookie);
 
     const inviteResponse = await invite(app, ownerCookie, workspaceId, editor.email, "editor");
     expect(inviteResponse.ok).toBe(true);
@@ -170,14 +172,12 @@ describe("workspaces", () => {
     const ownerCookie = sessionCookie(ownerResponse);
     const autorResponse = await signup(app, autor);
     const autorCookie = sessionCookie(autorResponse);
-    const workspaces = (await (await listWorkspaces(app, ownerCookie)).json()) as {
-      id: string;
-    }[];
+    const sharedId = await sharedWorkspace(app, ownerCookie);
 
     const inviteResponse = await invite(
       app,
       ownerCookie,
-      must(workspaces[0]).id,
+      sharedId,
       autor.email,
       "editor",
     );
@@ -223,11 +223,9 @@ describe("workspaces", () => {
   it("rejects inviting an email that is already a member", async () => {
     const ownerResponse = await signup(app, owner);
     const ownerCookie = sessionCookie(ownerResponse);
-    const workspaces = (await (await listWorkspaces(app, ownerCookie)).json()) as {
-      id: string;
-    }[];
+    const sharedId = await sharedWorkspace(app, ownerCookie);
 
-    const response = await invite(app, ownerCookie, must(workspaces[0]).id, owner.email, "autor");
+    const response = await invite(app, ownerCookie, sharedId, owner.email, "autor");
     expect(response.status).toBeGreaterThanOrEqual(400);
   });
 
@@ -236,10 +234,7 @@ describe("workspaces", () => {
     const ownerCookie = sessionCookie(ownerResponse);
     const autorResponse = await signup(app, autor);
     const autorCookie = sessionCookie(autorResponse);
-    const workspaces = (await (await listWorkspaces(app, ownerCookie)).json()) as {
-      id: string;
-    }[];
-    const workspaceId = must(workspaces[0]).id;
+    const workspaceId = await sharedWorkspace(app, ownerCookie);
     const invited = await invite(app, ownerCookie, workspaceId, autor.email, "autor");
     expect(invited.ok).toBe(true);
     const created = (await invited.json()) as { id: string };
@@ -286,14 +281,12 @@ describe("workspaces", () => {
     const ownerCookie = sessionCookie(ownerResponse);
     const editorResponse = await signup(app, editor);
     const editorCookie = sessionCookie(editorResponse);
-    const workspaces = (await (await listWorkspaces(app, ownerCookie)).json()) as {
-      id: string;
-    }[];
+    const sharedId = await sharedWorkspace(app, ownerCookie);
 
     const inviteResponse = await invite(
       app,
       ownerCookie,
-      must(workspaces[0]).id,
+      sharedId,
       "intruso@example.com",
       "autor",
     );
@@ -344,7 +337,7 @@ describe("workspaces", () => {
   });
 });
 
-describe("createPersonalWorkspace", () => {
+describe("personal workspace membership", () => {
   let database: Database;
   let app: Hono;
   let authInstance: ReturnType<typeof createAuth>;
@@ -361,97 +354,138 @@ describe("createPersonalWorkspace", () => {
     await database.close();
   });
 
-  it("does nothing for a user that does not exist", async () => {
-    const { adapter } = await authInstance.$context;
+  it("refuses to link an account to a user that does not exist", async () => {
+    const { internalAdapter } = await authInstance.$context;
 
-    await createPersonalWorkspace(adapter, "nonexistent-user");
-
-    const workspaces = await adapter.findMany({ model: "organization" });
-    expect(workspaces).toHaveLength(0);
-  });
-
-  it("does not create a second personal workspace for the same user", async () => {
-    const signupResponse = await signup(app, owner);
-    const { adapter } = await authInstance.$context;
-    const user = (await signupResponse.json()) as { user: { id: string } };
-
-    await createPersonalWorkspace(adapter, user.user.id);
-
-    const workspaces = await adapter.findMany({ model: "organization" });
-    expect(workspaces).toHaveLength(1);
-  });
-
-  it("creates the personal workspace for a user that has none", async () => {
-    const { adapter } = await authInstance.$context;
-    await adapter.create({
-      model: "user",
-      data: { name: "Solo", email: "solo@example.com", emailVerified: false },
-    });
-    const created = await adapter.findOne<{ id: string }>({
-      model: "user",
-      where: [{ field: "email", value: "solo@example.com" }],
-    });
-
-    await createPersonalWorkspace(adapter, must(created).id);
-
-    const workspaces = await adapter.findMany({ model: "organization" });
-    expect(workspaces).toHaveLength(1);
-  });
-
-  it("creates the personal workspace when the user only has other workspaces", async () => {
-    const { adapter } = await authInstance.$context;
-    await adapter.create({
-      model: "user",
-      data: { name: "Solo", email: "solo@example.com", emailVerified: false },
-    });
-    const created = await adapter.findOne<{ id: string }>({
-      model: "user",
-      where: [{ field: "email", value: "solo@example.com" }],
-    });
-    const shared = await adapter.create<
-      { name: string; slug: string; createdAt: Date },
-      { id: string }
-    >({
-      model: "organization",
-      data: { name: "Shared", slug: "shared", createdAt: new Date() },
-    });
-    await adapter.create({
-      model: "member",
-      data: {
-        organizationId: shared.id,
-        userId: must(created).id,
-        role: "autor",
+    await expect(
+      internalAdapter.createAccount({
+        userId: "missing-user",
+        providerId: "linked-provider",
+        accountId: "orphan-account",
         createdAt: new Date(),
-      },
+        updatedAt: new Date(),
+      }),
+    ).rejects.toThrow();
+  });
+
+  it("lists the user once as owner after a second account is linked to them", async () => {
+    const response = await signup(app, owner);
+    const cookie = sessionCookie(response);
+    const user = (await response.json()) as { user: { id: string } };
+    const { internalAdapter } = await authInstance.$context;
+    await internalAdapter.createAccount({
+      userId: user.user.id,
+      providerId: "linked-provider",
+      accountId: "linked-account",
+      createdAt: new Date(),
+      updatedAt: new Date(),
     });
 
-    await createPersonalWorkspace(adapter, must(created).id);
+    const [personal] = (await (await listWorkspaces(app, cookie)).json()) as { id: string }[];
+    const members = (await (await listMembers(app, cookie, must(personal).id)).json()) as {
+      members: { role: string; user: { email: string } }[];
+    };
+    const self = members.members.filter((m) => m.user.email === owner.email);
 
-    const workspaces = await adapter.findMany<{ personal?: boolean }>({
-      model: "organization",
-    });
-    expect(workspaces).toHaveLength(2);
-    expect(workspaces.filter((w) => w.personal === true)).toHaveLength(1);
+    expect(self).toHaveLength(1);
+    expect(must(self[0]).role).toBe("owner");
+  });
+});
+
+describe("personal workspace invitations", () => {
+  it("rejects invitations of any role into a personal workspace", async () => {
+    const database = createDatabase("");
+    await database.migrate();
+    const app = createApp();
+    mountAuth(app, createAuth(database));
+    try {
+      const ownerCookie = sessionCookie(await signup(app, owner));
+      await signup(app, autor);
+      const [personal] = (await (await listWorkspaces(app, ownerCookie)).json()) as { id: string }[];
+      const personalId = must(personal).id;
+
+      for (const role of ["member", "owner"]) {
+        const invited = await invite(app, ownerCookie, personalId, autor.email, role);
+        expect(invited.status).toBe(400);
+      }
+
+      const { members } = (await (await listMembers(app, ownerCookie, personalId)).json()) as {
+        members: { user: { email: string } }[];
+      };
+      expect(members.map((m) => m.user.email)).toEqual([owner.email]);
+    } finally {
+      await database.close();
+    }
+  });
+
+  it("lets owners remove and re-role members of shared workspaces", async () => {
+    const database = createDatabase("");
+    await database.migrate();
+    const app = createApp();
+    mountAuth(app, createAuth(database));
+    try {
+      const ownerCookie = sessionCookie(await signup(app, owner));
+      const memberCookie = sessionCookie(await signup(app, autor));
+      const shared = (await (await createWorkspace(app, ownerCookie, "Shared", "shared")).json()) as {
+        id: string;
+      };
+      const invited = await invite(app, ownerCookie, shared.id, autor.email, "member");
+      expect(invited.ok).toBe(true);
+      const invitation = (await invited.json()) as { id: string };
+      expect((await acceptInvitation(app, memberCookie, invitation.id)).ok).toBe(true);
+
+      const { members } = (await (await listMembers(app, ownerCookie, shared.id)).json()) as {
+        members: { id: string; user: { email: string } }[];
+      };
+      const member = must(members.find((m) => m.user.email === autor.email));
+
+      const reRoled = await jsonPost(
+        app,
+        "/api/auth/organization/update-member-role",
+        { memberId: member.id, role: "editor", organizationId: shared.id },
+        ownerCookie,
+      );
+      expect(reRoled.ok).toBe(true);
+
+      const removed = await jsonPost(
+        app,
+        "/api/auth/organization/remove-member",
+        { memberIdOrEmail: autor.email, organizationId: shared.id },
+        ownerCookie,
+      );
+      expect(removed.ok).toBe(true);
+    } finally {
+      await database.close();
+    }
   });
 });
 
 describe("personal workspace rollback", () => {
-  it("rejects the sign-up and leaves no user when the workspace creation fails", async () => {
+  it("lets the same person sign up again after a failed sign-up, with one personal workspace", async () => {
     const database = createDatabase("");
     await database.migrate();
     const app = createApp();
-    mountAuth(
-      app,
-      createAuth(database, {
-        createPersonalWorkspace: () => Promise.reject(new Error("workspace creation failed")),
-      }),
-    );
+    mountAuth(app, createAuth(database));
     try {
-      const response = await signup(app, owner);
+      await database.execute(
+        "CREATE FUNCTION fail_membership() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'membership failed'; END; $$ LANGUAGE plpgsql",
+      );
+      await database.execute(
+        "CREATE TRIGGER fail_membership BEFORE INSERT ON member FOR EACH ROW EXECUTE FUNCTION fail_membership()",
+      );
+      const failed = await signup(app, owner);
+      expect(failed.status).toBeGreaterThanOrEqual(400);
 
-      expect(response.status).toBeGreaterThanOrEqual(400);
-      const users = await userRows(database);
-      expect(users.rows).toHaveLength(0);
+      await database.execute("DROP TRIGGER fail_membership ON member");
+      await database.execute("DROP FUNCTION fail_membership()");
+      const retried = await signup(app, owner);
+      expect(retried.ok).toBe(true);
+
+      const workspaces = (await (await listWorkspaces(app, sessionCookie(retried))).json()) as {
+        personal?: boolean;
+      }[];
+      expect(workspaces).toHaveLength(1);
+      expect(must(workspaces[0]).personal).toBe(true);
     } finally {
       await database.close();
     }

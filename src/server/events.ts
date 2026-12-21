@@ -13,6 +13,7 @@ export interface NewEvent {
   entityId: string;
   type: string;
   actor: string;
+  workspaceId: string;
   data?: unknown;
 }
 
@@ -27,6 +28,7 @@ export const recordEvent = async (db: DbHandle, input: NewEvent) => {
       entityId: input.entityId,
       type: input.type,
       actor: input.actor,
+      workspaceId: input.workspaceId,
       data: input.data ?? {},
     })
     .returning();

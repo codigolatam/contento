@@ -45,13 +45,8 @@ motivo registrado.
   API.
 - Acciones humanas con captura de motivo en la ficha y en la
   vista de redacción; descartar pide además una confirmación antes de
-  aplicarse; vista de archivo con las piezas
-  descartadas, su motivo y su rastro consultables —expone por
-  HTTP el listado de eventos que `listEvents` ya ofrece en base
-  de datos—.
-- El rastro es consultable también en piezas activas —el archivo
-  solo cubre las descartadas—: endpoint de eventos de la pieza y
-  vista de actividad mínima en la ficha.
+  aplicarse; vista de archivo con las piezas descartadas, su motivo y su rastro consultables; el rastro por HTTP ya existe desde 010.
+- El rastro es consultable también en piezas activas por la ruta de 010 —el archivo solo cubre las descartadas—; esta tarea añade la vista de actividad mínima en la ficha.
 - Tras un retroceso, la ficha vuelve a ser la pantalla de
   maduración con campos editables y permite abrir el manuscrito
   conservado mientras la pieza está en `propuesta`; al re-aprobar
@@ -68,19 +63,15 @@ motivo registrado.
 - `descartada` rechaza toda mutación posterior —estado, campos,
   relaciones y manuscrito—, cubierto en la suite; la vista de
   archivo la muestra con su rastro.
-- El rastro de una pieza activa es consultable, cubierto en la
-  suite.
+- El motivo de retroceso, reapertura y descarte queda en el rastro de la pieza, consultable en activas y archivadas, cubierto en la suite.
 
 ## Procedimiento sugerido
 
-1. Endpoints de retroceso, reapertura, descarte, archivo y
-   eventos de la pieza, con sus permisos de sesión y la guarda de
-   inmutabilidad terminal.
+1. Endpoints de retroceso, reapertura, descarte y archivo, con sus permisos de sesión y la guarda de inmutabilidad terminal.
 2. Acciones con captura de motivo en la ficha y en la vista de
    redacción; vista de archivo y actividad.
 3. Suite: los tres movimientos, la recongelación, la conservación
-   del manuscrito, la terminalidad total del descarte y la
-   lectura del rastro.
+   del manuscrito, la terminalidad total del descarte y el motivo en el rastro.
 
 ## Revisión
 

@@ -3,7 +3,7 @@ import assert from "node:assert";
 import { randomUUID } from "node:crypto";
 import { and, asc, eq } from "drizzle-orm";
 import type { createDatabase } from "./database";
-import { recordEvent } from "./events";
+import { listEvents, recordEvent } from "./events";
 import { document, piece, pieceDocument } from "./schema";
 
 type Database = ReturnType<typeof createDatabase>;
@@ -448,4 +448,16 @@ export const unlinkDocument = async (
     workspaceId,
     data: { resource: resourceSnapshot(target) },
   });
+};
+
+// Rastro de una pieza: sus eventos en orden, incluidos los de sus recursos.
+export const pieceTrace = async (db: DbHandle, workspaceId: string, pieceId: string) => {
+  const row = await findPiece(db, workspaceId, pieceId);
+  const events = await listEvents(db, { entityType: "piece", entityId: row.id });
+  return events.map((entry) => ({
+    type: entry.type,
+    actor: entry.actor,
+    occurredAt: entry.occurredAt,
+    data: entry.data,
+  }));
 };

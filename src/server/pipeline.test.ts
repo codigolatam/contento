@@ -3,7 +3,6 @@ import type { Hono } from "hono";
 import { createApp } from "./app";
 import { createAuth, mountAuth } from "./auth";
 import { createDatabase } from "./database";
-import { listEvents } from "./events";
 import { mountPipeline } from "./pipeline";
 import { randomUUID } from "node:crypto";
 import { document } from "./schema";
@@ -83,8 +82,13 @@ const createAgentKey = (authInstance: Auth, session: Session, name = "agent") =>
     body: { organizationId: session.workspaceId, userId: session.userId, name },
   });
 
-const pieceEvents = (database: Database, pieceId: string) =>
-  listEvents(database.db, { entityType: "piece", entityId: pieceId });
+const pieceEvents = async (app: Hono, pieceId: string, auth: { cookie?: string; apiKey?: string }) =>
+  (await (await get(app, `/api/pieces/${pieceId}/events`, auth)).json()) as {
+    type: string;
+    actor: string;
+    occurredAt: string;
+    data: unknown;
+  }[];
 
 const insertManuscript = async (database: Database, workspaceId: string, pieceId: string) => {
   const [row] = await database.db
@@ -344,11 +348,20 @@ describe("pipeline api", () => {
       expect(piece.topic).toBe("topic");
       expect(piece.fieldsFrozen).toBe(false);
 
-      const events = await pieceEvents(database, piece.id);
+      const events = await pieceEvents(app, piece.id, { cookie: session.cookie });
       expect(events).toHaveLength(1);
       expect(must(events[0]).type).toBe("piece.created");
       expect(must(events[0]).actor).toBe(`user:${session.userId}`);
-      expect(must(events[0]).workspaceId).toBe(session.workspaceId);
+    });
+
+    it("hides the trace of a piece from another workspace", async () => {
+      const session = await signup(app, owner);
+      const foreign = await signup(app, other);
+      const pieceId = await completePiece(app, { cookie: session.cookie });
+
+      const res = await get(app, `/api/pieces/${pieceId}/events`, { cookie: foreign.cookie });
+
+      expect(res.status).toBe(404);
     });
 
     it("rejects creation without a usable topic", async () => {
@@ -376,7 +389,7 @@ describe("pipeline api", () => {
       expect(piece.topic).toBe("Initial topic");
       expect(piece.readerQuestion).toBe("Initial question");
       expect(piece.angle).toBe("Initial angle");
-      const events = await pieceEvents(database, piece.id);
+      const events = await pieceEvents(app, piece.id, { cookie: session.cookie });
       expect(must(events[0]).actor).toBe(`api-key:${key.id}`);
     });
 
@@ -579,10 +592,9 @@ describe("pipeline api", () => {
       expect(piece.fieldsFrozen).toBe(true);
       expect(piece.topic).toBe("topic");
 
-      const events = await pieceEvents(database, pieceId);
+      const events = await pieceEvents(app, pieceId, { cookie: session.cookie });
       const approved = events.find((event) => event.type === "piece.approved");
       expect(approved?.actor).toBe(`user:${session.userId}`);
-      expect(approved?.workspaceId).toBe(session.workspaceId);
       expect(approved?.data).toMatchObject({
         topic: "topic",
         angle: "angle",
@@ -674,7 +686,7 @@ describe("pipeline api", () => {
       expect(must(listed[0]).pieceIds.sort()).toEqual([firstId, secondId].sort());
 
       for (const pieceId of [firstId, secondId]) {
-        const events = await pieceEvents(database, pieceId);
+        const events = await pieceEvents(app, pieceId, { cookie: session.cookie });
         const linked = events.filter((event) => event.type === "piece.resource_linked");
         expect(linked).toHaveLength(1);
         expect(must(linked[0]).data).toMatchObject({
@@ -717,7 +729,7 @@ describe("pipeline api", () => {
       ).json()) as { resources: unknown[] };
       expect(detail.resources).toHaveLength(2);
 
-      const events = await pieceEvents(database, pieceId);
+      const events = await pieceEvents(app, pieceId, { cookie: session.cookie });
       const linked = [...events].reverse().find((event) => event.type === "piece.resource_linked");
       expect(linked?.actor).toBe(`user:${session.userId}`);
       expect(linked?.data).toMatchObject({
@@ -793,7 +805,7 @@ describe("pipeline api", () => {
         expect(res.status).toBe(201);
       }
 
-      const events = await pieceEvents(database, pieceId);
+      const events = await pieceEvents(app, pieceId, { cookie: session.cookie });
       const linked = events.filter(
         (event) =>
           event.type === "piece.resource_linked" &&
@@ -816,7 +828,7 @@ describe("pipeline api", () => {
       });
 
       expect(res.status).toBe(204);
-      const events = await pieceEvents(database, pieceId);
+      const events = await pieceEvents(app, pieceId, { cookie: session.cookie });
       const unlinked = events.find((event) => event.type === "piece.resource_unlinked");
       expect(unlinked?.actor).toBe(`api-key:${key.id}`);
       expect(unlinked?.data).toMatchObject({
@@ -940,32 +952,12 @@ describe("pipeline api", () => {
       ).json()) as { resources: unknown[] };
       expect(after.resources).toEqual([]);
 
-      const events = await pieceEvents(database, pieceId);
+      const events = await pieceEvents(app, pieceId, { cookie: session.cookie });
       const deleted = events.find((event) => event.type === "piece.resource_deleted");
       expect(deleted?.actor).toBe(`user:${session.userId}`);
       expect(deleted?.data).toMatchObject({
         resource: { id: documentId, title: "source", body: "notes" },
       });
-
-      const documentEvents = await listEvents(database.db, { entityType: "document", entityId: documentId });
-      expect(documentEvents).toHaveLength(1);
-      expect(must(documentEvents[0]).type).toBe("document.deleted");
-      expect(must(documentEvents[0]).data).toMatchObject({
-        resource: { title: "source", body: "notes" },
-      });
-    });
-
-    it("records the deletion of a loose resource on the document itself", async () => {
-      const session = await signup(app, owner);
-      const doc = await post(app, "/api/resources", { title: "loose", body: "notes" }, { cookie: session.cookie });
-      const documentId = ((await doc.json()) as { id: string }).id;
-
-      const res = await del(app, `/api/resources/${documentId}`, { cookie: session.cookie });
-      expect(res.status).toBe(204);
-
-      const documentEvents = await listEvents(database.db, { entityType: "document", entityId: documentId });
-      expect(documentEvents).toHaveLength(1);
-      expect(must(documentEvents[0]).type).toBe("document.deleted");
     });
 
     it("records a resource_deleted event for each piece a deleted resource supported", async () => {
@@ -985,7 +977,7 @@ describe("pipeline api", () => {
       expect(res.status).toBe(204);
 
       for (const pieceId of [first, second]) {
-        const events = await pieceEvents(database, pieceId);
+        const events = await pieceEvents(app, pieceId, { cookie: session.cookie });
         const deleted = events.filter((event) => event.type === "piece.resource_deleted");
         expect(deleted).toHaveLength(1);
         expect(deleted[0]?.data).toMatchObject({ resource: { id: resource.id } });

@@ -220,6 +220,7 @@ Decisiones transversales del plan:
 
 - `GET /api/pieces` sirve `maturity` calculada en el servidor para cada pieza (Z, I)
 - `GET /api/pieces/:id` devuelve la proyección `{ piece, resources, manuscript }` —`manuscript: null` en esta tarea—, `missing[]` y `maturity` (O)
+- `GET /api/pieces/:id/events` devuelve el rastro de la pieza, en orden, con `type`, `actor`, `occurredAt` y `data`; incluye los eventos de sus recursos, y otro workspace recibe 404 (el PRD exige consultarlo en cualquier pieza, activa o archivada)
 
 ## Revisión
 

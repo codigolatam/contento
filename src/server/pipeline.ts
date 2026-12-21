@@ -9,6 +9,7 @@ import {
   createPiece,
   deleteDocument,
   getPiece,
+  pieceTrace,
   linkDocument,
   listDocuments,
   listPieces,
@@ -103,6 +104,11 @@ export const mountPipeline = (app: Hono, deps: { db: Db; auth: Auth }) => {
   app.get(
     "/api/pieces/:id",
     handle(async (c) => c.json(await getPiece(db, actor(c).workspaceId, param(c, "id")))),
+  );
+
+  app.get(
+    "/api/pieces/:id/events",
+    handle(async (c) => c.json(await pieceTrace(db, actor(c).workspaceId, param(c, "id")))),
   );
 
   app.patch(

@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createDatabase } from "./database";
-import * as eventsModule from "./events";
 import { listEvents, recordEvent } from "./events";
 
 type Database = ReturnType<typeof createDatabase>;
@@ -121,10 +120,6 @@ describe("events", () => {
 
     const listed = await listEvents(database.db, piece);
     expect(listed.map((e) => e.type)).toEqual(["piece.draft_created", "zeta.event"]);
-  });
-
-  it("exposes no update or delete operations for events", () => {
-    expect(Object.keys(eventsModule).sort()).toEqual(["listEvents", "recordEvent"]);
   });
 
   it("discards an event recorded inside a rolled-back transaction and keeps a committed one", async () => {

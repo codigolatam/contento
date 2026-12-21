@@ -341,8 +341,15 @@ export const findDocument = async (db: DbHandle, workspaceId: string, documentId
   return row;
 };
 
-// Bloquea primero el recurso: así ningún enlace concurrente puede añadir una pieza
-// entre la comprobación de soporte aprobado y el borrado.
+// Orden de bloqueo: primero el recurso y después sus piezas. Dependencias de ese
+// orden (no tiene prueba automatizada: PGlite usa una sola conexión):
+// - El enlace inserta en piece_document y su clave foránea toma FOR KEY SHARE
+//   sobre el recurso, en conflicto con el FOR UPDATE de aquí. Un enlace concurrente
+//   espera: si se confirma antes, el conjunto que se relee ya lo incluye; si el
+//   borrado gana, el enlace falla por la clave foránea y no deja soporte huérfano.
+// - Ninguna ruta retiene el bloqueo de una pieza y pide después el de su recurso:
+//   unlink y approve bloquean solo la pieza. Una ruta nueva que lo haga puede
+//   interbloquearse (40P01); debe respetar este orden.
 export const lockResource = async (db: DbHandle, workspaceId: string, documentId: string) => {
   const [row] = await db
     .select()

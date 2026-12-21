@@ -19,7 +19,7 @@ borrado físico.
 El evento de aprobación de la idea lleva un snapshot del soporte
 que cumplía la puerta —ids, títulos y número de recursos—, y
 ligar, desligar y borrar recursos registran evento con snapshot
-del recurso afectado.
+del recurso afectado: su id, su título y su cuerpo.
 
 ## Justificación
 

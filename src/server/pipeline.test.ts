@@ -793,7 +793,9 @@ describe("pipeline api", () => {
         const events = await pieceEvents(database, pieceId);
         const linked = events.filter((event) => event.type === "piece.resource_linked");
         expect(linked).toHaveLength(1);
-        expect(must(linked[0]).data).toMatchObject({ resource: { title: "Shared source" } });
+        expect(must(linked[0]).data).toMatchObject({
+          resource: { title: "Shared source", body: "notes" },
+        });
       }
     });
 
@@ -834,7 +836,9 @@ describe("pipeline api", () => {
       const events = await pieceEvents(database, pieceId);
       const linked = [...events].reverse().find((event) => event.type === "piece.resource_linked");
       expect(linked?.actor).toBe(`user:${session.userId}`);
-      expect(linked?.data).toMatchObject({ resource: { id: documentId, title: "extra" } });
+      expect(linked?.data).toMatchObject({
+        resource: { id: documentId, title: "extra", body: "notes" },
+      });
 
       const listed = (await (
         await get(app, "/api/pieces", { cookie: session.cookie })
@@ -931,7 +935,9 @@ describe("pipeline api", () => {
       const events = await pieceEvents(database, pieceId);
       const unlinked = events.find((event) => event.type === "piece.resource_unlinked");
       expect(unlinked?.actor).toBe(`api-key:${key.id}`);
-      expect(unlinked?.data).toMatchObject({ resource: { id: documentId, title: "source" } });
+      expect(unlinked?.data).toMatchObject({
+        resource: { id: documentId, title: "source", body: "notes" },
+      });
       const after = (await (
         await get(app, `/api/pieces/${pieceId}`, { apiKey: key.key })
       ).json()) as { piece: { maturity: number } };
@@ -1060,7 +1066,9 @@ describe("pipeline api", () => {
       const documentEvents = await listEvents(database.db, { entityType: "document", entityId: documentId });
       expect(documentEvents).toHaveLength(1);
       expect(must(documentEvents[0]).type).toBe("document.deleted");
-      expect(must(documentEvents[0]).data).toMatchObject({ resource: { title: "source" } });
+      expect(must(documentEvents[0]).data).toMatchObject({
+        resource: { title: "source", body: "notes" },
+      });
     });
 
     it("records the deletion of a loose resource on the document itself", async () => {

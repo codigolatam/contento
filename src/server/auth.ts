@@ -140,8 +140,8 @@ export const createAuth = (
           },
         },
         organizationHooks: {
-          // A personal workspace is its account's identity, not a shared space:
-          // nobody joins it, whatever the role. Collaboration uses shared workspaces.
+          // Un espacio personal es la identidad de su cuenta, no un espacio compartido:
+          // no admite invitaciones de ningún rol. La colaboración usa espacios compartidos.
           beforeCreateInvitation: ({ organization: workspace }) => {
             if (workspace.personal === true) {
               return Promise.reject(

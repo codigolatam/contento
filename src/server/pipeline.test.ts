@@ -6,6 +6,7 @@ import { createDatabase } from "./database";
 import { mountPipeline } from "./pipeline";
 import { randomUUID } from "node:crypto";
 import { document } from "./schema";
+import { listEvents } from "./events";
 
 type Database = ReturnType<typeof createDatabase>;
 type Auth = ReturnType<typeof createAuth>;
@@ -374,6 +375,25 @@ describe("pipeline api", () => {
 
       const res = await get(app, `/api/pieces/${pieceId}/events`, { cookie: foreign.cookie });
 
+      expect(res.status).toBe(404);
+    });
+
+    it("shows the trace to an agent key of the same workspace and hides it from another", async () => {
+      const session = await signup(app, owner);
+      const foreign = await signup(app, other);
+      const key = await createAgentKey(authInstance, session);
+      const foreignKey = await createAgentKey(authInstance, foreign);
+      const pieceId = await completePiece(app, { cookie: session.cookie });
+
+      const fromSession = await pieceEvents(app, pieceId, { cookie: session.cookie });
+      const fromKey = await pieceEvents(app, pieceId, { apiKey: key.key });
+      expect(fromKey.map((entry) => entry.type)).toEqual(fromSession.map((entry) => entry.type));
+      expect(fromKey.map((entry) => entry.type)).toContain("piece.created");
+      for (const entry of fromKey) {
+        expect(Number.isNaN(Date.parse(entry.occurredAt))).toBe(false);
+      }
+
+      const res = await get(app, `/api/pieces/${pieceId}/events`, { apiKey: foreignKey.key });
       expect(res.status).toBe(404);
     });
 
@@ -971,6 +991,26 @@ describe("pipeline api", () => {
       expect(deleted?.data).toMatchObject({
         resource: { id: documentId, title: "source", body: "notes" },
       });
+
+      const documentEvents = await listEvents(database.db, { entityType: "document", entityId: documentId });
+      expect(documentEvents).toHaveLength(1);
+      expect(must(documentEvents[0]).type).toBe("document.deleted");
+      expect(must(documentEvents[0]).data).toMatchObject({
+        resource: { title: "source", body: "notes" },
+      });
+    });
+
+    it("records the deletion of a loose resource on the resource itself", async () => {
+      const session = await signup(app, owner);
+      const doc = await post(app, "/api/resources", { title: "loose", body: "notes" }, { cookie: session.cookie });
+      const documentId = ((await doc.json()) as { id: string }).id;
+
+      const res = await del(app, `/api/resources/${documentId}`, { cookie: session.cookie });
+      expect(res.status).toBe(204);
+
+      const documentEvents = await listEvents(database.db, { entityType: "document", entityId: documentId });
+      expect(documentEvents).toHaveLength(1);
+      expect(must(documentEvents[0]).type).toBe("document.deleted");
     });
 
     it("records a resource_deleted event for each piece a deleted resource supported", async () => {
@@ -1009,6 +1049,34 @@ describe("pipeline api", () => {
         where: (doc, { eq }) => eq(doc.id, manuscript.id),
       });
       expect(stillThere).toBeDefined();
+    });
+
+    it("rejects a manuscript without a parent piece at the schema level", async () => {
+      const session = await signup(app, owner);
+
+      await expect(
+        database.db.insert(document).values({
+          id: randomUUID(),
+          workspaceId: session.workspaceId,
+          type: "manuscript",
+          title: "orphan",
+        }),
+      ).rejects.toThrow();
+    });
+
+    it("keeps a single manuscript per piece at the schema level", async () => {
+      const session = await signup(app, owner);
+      const pieceId = await completePiece(app, { cookie: session.cookie });
+      const manuscript = (title: string) => ({
+        id: randomUUID(),
+        workspaceId: session.workspaceId,
+        type: "manuscript",
+        title,
+        pieceId,
+      });
+      await database.db.insert(document).values(manuscript("first"));
+
+      await expect(database.db.insert(document).values(manuscript("second"))).rejects.toThrow();
     });
 
     it("forbids deleting support of an approved piece with an api key but allows session", async () => {

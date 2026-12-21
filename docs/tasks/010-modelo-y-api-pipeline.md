@@ -62,12 +62,13 @@ puerta humana. Toda superficie posterior consume esta API.
 - La identidad no vacía se valida también en el dominio, no solo
   en el borde HTTP.
 - Permisos en el servidor: `aprobar` exige actor de sesión
-  (cualquier miembro; `403` a clave de API); desligar o borrar
-  recursos de una pieza aprobada también. Ligar sigue libre tras
-  la puerta; todo lo demás lo puede hacer el agente.
+  (cualquier miembro; `403` a clave de API); desligar recursos de una
+  pieza aprobada también, y borrar un recurso que sostenga alguna pieza
+  aprobada. Ligar sigue libre tras la puerta; todo lo demás lo puede
+  hacer el agente.
 - Endpoints de lectura que la interfaz necesitará: listado de
   piezas con su madurez `n/4` calculada en el servidor y detalle
-  de pieza con sus recursos.
+  de pieza con sus recursos y los requisitos que faltan.
 
 ## Criterios de calidad
 
@@ -100,7 +101,8 @@ puerta humana. Toda superficie posterior consume esta API.
   duplicarla después.
 - La resolución del workspace para una persona en sesión usa el
   mecanismo que el servidor ya ofrece (`activeOrganizationId` o
-  equivalente); fijar la elección en el plan técnico de la tarea.
+  equivalente). La forma concreta de resolverlo se define al planear
+  la tarea.
 
 ## Contexto
 
@@ -211,6 +213,7 @@ Decisiones transversales del plan:
 - Borrar un documento que no es `resource` → 404 aunque exista (B)
 - Ligar —incluido el nacimiento ligado— y desligar registran evento con snapshot del recurso (O)
 - Borrar un recurso que sostiene una pieza aprobada con clave → 403; con sesión → 204 (B)
+- Borrar un recurso que sostiene a la vez una pieza en propuesta y una aprobada, con clave → 403; con sesión → 204 (B)
 - Leer pieza o documento de otro workspace → 404 (I)
 
 **Lectura:**

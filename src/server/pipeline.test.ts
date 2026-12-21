@@ -1133,6 +1133,33 @@ describe("pipeline api", () => {
       expect(bySession.status).toBe(204);
     });
 
+    it("forbids an api key deleting a resource that supports both a proposal and an approved piece", async () => {
+      const session = await signup(app, owner);
+      const key = await createAgentKey(authInstance, session);
+      const approvedId = await completePiece(app, { cookie: session.cookie });
+      const detail = (await (
+        await get(app, `/api/pieces/${approvedId}`, { cookie: session.cookie })
+      ).json()) as { resources: { id: string }[] };
+      const documentId = must(detail.resources[0]).id;
+      await post(app, `/api/pieces/${approvedId}/approve`, {}, { cookie: session.cookie });
+
+      const proposal = await post(app, "/api/pieces", { topic: "other" }, { cookie: session.cookie });
+      const proposalId = ((await proposal.json()) as { id: string }).id;
+      const linked = await post(
+        app,
+        `/api/pieces/${proposalId}/links`,
+        { documentId },
+        { cookie: session.cookie },
+      );
+      expect(linked.status).toBe(201);
+
+      const byKey = await del(app, `/api/resources/${documentId}`, { apiKey: key.key });
+      expect(byKey.status).toBe(403);
+
+      const bySession = await del(app, `/api/resources/${documentId}`, { cookie: session.cookie });
+      expect(bySession.status).toBe(204);
+    });
+
     it("lets an api key delete a resource that only supports proposals", async () => {
       const session = await signup(app, owner);
       const key = await createAgentKey(authInstance, session);

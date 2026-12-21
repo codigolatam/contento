@@ -44,7 +44,8 @@ motivo registrado.
 - Los tres movimientos exigen actor de sesión: `403` a clave de
   API.
 - Acciones humanas con captura de motivo en la ficha y en la
-  vista de redacción; vista de archivo con las piezas
+  vista de redacción; descartar pide además una confirmación antes de
+  aplicarse; vista de archivo con las piezas
   descartadas, su motivo y su rastro consultables —expone por
   HTTP el listado de eventos que `listEvents` ya ofrece en base
   de datos—.

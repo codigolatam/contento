@@ -19,11 +19,14 @@ permite reconstruir por qué la pieza avanzó, se frenó o murió.
   workspace), el modelo pieza/documento/enlace, las dos puertas
   humanas con congelación, los retrocesos y la reapertura con
   descongelado, el descarte terminal con su vista de archivo, el
-  kanban, la ficha de maduración, la vista de redacción y la
-  sección de recursos del workspace.
+  kanban, la ficha de maduración, la vista de redacción, la sección
+  de recursos del workspace y la copia en Markdown del manuscrito de
+  una pieza `lista`.
 - **Fuera:** series (arcos editoriales), workflow configurable,
-  informe de revisión como entidad, versionado del manuscrito y
-  brief (propuesta 003), biblioteca de recursos con carga de
+  informe de revisión como entidad, nota de revisión, versionado del
+  manuscrito, edición simultánea del manuscrito, restaurar piezas
+  descartadas, brief (propuesta 003), biblioteca de recursos con carga
+  de
   archivos, exportación a destinos y la pantalla de acceso
   (tarea 009, previa). La revisión del texto ocurre fuera del
   sistema en esta épica —no hay acción ni entidad de revisión—;
@@ -46,9 +49,10 @@ permite reconstruir por qué la pieza avanzó, se frenó o murió.
 
 ## Plan técnico
 
-- **Orden:** 010 → {014, 013} → 011 → 012. La tarea 013 corre en
-  paralelo con 014 tras la API; 009 es prerrequisito previo de
-  las superficies (014).
+- **Orden:** 010 → 014 → 011 → {012, 013}. La tarea 013 va después
+  de la 011: el valor principal es escribir, y la creación inline de
+  recursos en 014 cubre los recorridos de madurez. 009 es prerrequisito
+  previo de las superficies (014).
 - **Dependencias:** 010 sienta la resolución de actor, el modelo
   y la primera puerta; 014 monta la primera superficie con datos
   sobre esa API; 011 reutiliza la ficha congelada en la vista de
@@ -117,15 +121,24 @@ permite reconstruir por qué la pieza avanzó, se frenó o murió.
     sesión cae al personal por fallback, se ve que es el
     personal.
 
+- **Decisiones del recorte de MVP:**
+  - Aprobar el borrador deja en el rastro el texto aprobado tal como
+    estaba.
+  - Editar un recurso ligado deja en el rastro su versión anterior.
+  - La copia en Markdown de una pieza `lista` no cambia su estado.
+  - Sin escritura paralela en esta fase: el manuscrito no tiene control
+    de concurrencia.
+
 ## Criterio de cierre
 
 Las cinco tareas completadas. Una pieza real recorre el ciclo
 entero por la interfaz y por la API: el agente la prepara y la
 escribe, la persona aprueba ambas puertas, un encuadre erróneo se
 corrige por retroceso conservando el texto, una `lista` se reabre
-para una errata y una pieza muerta sale al archivo con su motivo
+para una errata y una pieza descartada sale al archivo con su motivo
 y rastro; los recursos se comparten entre piezas desde la
-sección. El rastro permite reconstruir con qué soporte fue
+sección. Una pieza `lista` se copia en Markdown para su canal. El
+rastro permite reconstruir con qué soporte y con qué texto fue
 aprobada aunque los recursos hayan cambiado o desaparecido.
 
 ## Revisión

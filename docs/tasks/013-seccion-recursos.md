@@ -33,6 +33,8 @@ la regla post-puerta.
   tarea 010).
 - La edición respeta la misma regla que la creación: ni título ni
   nota pueden quedar vacíos.
+- Editar un recurso ligado registra en el rastro de cada pieza que lo
+  sostiene su versión anterior.
 - Sección que lista los recursos mostrando todas las piezas que
   cada uno sostiene.
 - Creación desde la sección, suelta o ya ligada a una pieza.
@@ -51,6 +53,8 @@ la regla post-puerta.
 - La superficie no ofrece desligar ni borrar soporte de pieza
   aprobada sin sesión, coherente con la API.
 - Borrar un recurso elimina el documento con sus relaciones.
+- Editar un recurso ligado deja su versión anterior en el rastro,
+  cubierto en la suite.
 - La interfaz usa solo tokens de la guía de estilo.
 
 ## Procedimiento sugerido

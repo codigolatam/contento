@@ -35,7 +35,8 @@ congela materializando `lista` —«lista para exportar»—.
   manuscrito existente; en `propuesta`, `lista` o `descartada`
   devuelve `409`—; escribir el cuerpo del manuscrito (rechazada
   si está congelado); `aprobar_borrador` —congela el documento,
-  puerta humana, evento con actor—. Cada transición registra su
+  puerta humana, y el evento con actor guarda el texto aprobado tal como
+  estaba—. Cada transición registra su
   evento con el actor.
 - El manuscrito es propiedad de la pieza: relación directa
   uno-a-uno protegida por el esquema —unique parcial—, nunca
@@ -48,6 +49,9 @@ congela materializando `lista` —«lista para exportar»—.
 - Cada actualización del cuerpo del manuscrito registra un evento
   —traza del trabajo de escritura, sin distinguir si un cambio
   fue revisión o redacción por partes—.
+- Copia en Markdown: en una pieza `lista`, cualquier actor obtiene el
+  manuscrito con su título, en Markdown, para llevarlo a su canal. La
+  acción no cambia el estado.
 - Acción «Empezar redacción» en la ficha: cualquier actor puede
   ejecutarla, incluido el agente.
 - Vista de redacción: editor del manuscrito con la ficha de la
@@ -79,11 +83,14 @@ congela materializando `lista` —«lista para exportar»—.
   en la suite.
 - El título del manuscrito se mantiene sincronizado con el tema,
   cubierto en la suite.
+- La copia en Markdown devuelve el título y el texto de una pieza
+  `lista` y no cambia su estado, cubierto en la suite.
 
 ## Procedimiento sugerido
 
 1. Endpoints de redacción: empezar/retomar, escribir el cuerpo,
-   aprobar el borrador —con la matriz de estados.
+   aprobar el borrador —con la matriz de estados— y la copia en
+   Markdown.
 2. Vista de redacción con la ficha congelada junto al editor.
 3. Suite: el ciclo redacción→lista, la unicidad del manuscrito,
    los `403` y los eventos de escritura.

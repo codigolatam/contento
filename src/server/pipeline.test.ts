@@ -160,6 +160,19 @@ describe("pipeline api", () => {
       expect(await res.json()).toEqual({ error: "unauthorized" });
     });
 
+    it("rejects an expired api key with 401", async () => {
+      const session = await signup(app, owner);
+      const key = await createAgentKey(authInstance, session);
+      await database.execute(
+        `UPDATE apikey SET expires_at = '1970-01-01T00:00:00Z' WHERE id = '${key.id}'`,
+      );
+
+      const res = await get(app, "/api/pieces", { apiKey: key.key });
+
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual({ error: "unauthorized" });
+    });
+
     it("resolves the personal workspace for a session without active organization", async () => {
       const session = await signup(app, owner);
 

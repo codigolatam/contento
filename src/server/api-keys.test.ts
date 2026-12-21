@@ -181,7 +181,7 @@ describe("api keys", () => {
 
   it("lets an admin create keys and lists the keys of the workspace", async () => {
     const { cookie } = await ownerWorkspace(app, owner);
-    // Personal workspaces accept only owners, so members join a shared one.
+    // Personal workspaces accept no invitations, so members join a shared one.
     const shared = (await (await createWorkspace(app, cookie, "Shared", "shared")).json()) as {
       id: string;
     };

@@ -10,6 +10,7 @@ import {
   index,
   uniqueIndex,
   primaryKey,
+  check,
 } from "drizzle-orm/pg-core";
 
 export const user = pgTable("user", {
@@ -235,6 +236,7 @@ export const document = pgTable(
     uniqueIndex("document_manuscript_piece_unique")
       .on(table.pieceId)
       .where(sql`type = 'manuscript'`),
+    check("document_manuscript_requires_piece", sql`type <> 'manuscript' OR piece_id IS NOT NULL`),
   ],
 );
 

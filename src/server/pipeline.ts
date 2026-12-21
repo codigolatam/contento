@@ -14,6 +14,7 @@ import {
   listDocuments,
   listPieces,
   lockDocumentPieces,
+  lockResource,
   lockPiece,
   unlinkDocument,
   updatePieceFields,
@@ -176,6 +177,7 @@ export const mountPipeline = (app: Hono, deps: { db: Db; auth: Auth }) => {
     handle(async (c) => {
       const documentId = param(c, "id");
       await db.transaction(async (tx) => {
+        await lockResource(tx, actor(c).workspaceId, documentId);
         const linked = await lockDocumentPieces(tx, actor(c).workspaceId, documentId);
         if (actor(c).kind === "api-key" && linked.some((p) => p.status !== "proposal")) {
           throw new HttpError(403, "forbidden");

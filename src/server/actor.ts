@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { Context, Next } from "hono";
 import type { createAuth } from "./auth";
 import type { createDatabase } from "./database";
-import { member, user as userTable } from "./schema";
+import { member, organization, user as userTable } from "./schema";
 
 type Database = ReturnType<typeof createDatabase>;
 type Db = Database["db"];
@@ -43,10 +43,19 @@ const sessionActor = async (auth: Auth, db: Db, headers: Headers): Promise<Resol
   const { user } = result;
   const activeOrganizationId = result.session.activeOrganizationId;
   if (activeOrganizationId) {
+    // Un espacio personal no es compartido: una membresía heredada en el de otro
+    // no concede acceso, así que solo cuentan los espacios compartidos.
     const [membership] = await db
       .select({ id: member.id })
       .from(member)
-      .where(and(eq(member.userId, user.id), eq(member.organizationId, activeOrganizationId)));
+      .innerJoin(organization, eq(member.organizationId, organization.id))
+      .where(
+        and(
+          eq(member.userId, user.id),
+          eq(member.organizationId, activeOrganizationId),
+          eq(organization.personal, false),
+        ),
+      );
     if (membership) {
       return { ok: true, actor: { kind: "session", id: user.id, workspaceId: activeOrganizationId } };
     }

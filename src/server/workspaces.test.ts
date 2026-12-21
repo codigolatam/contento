@@ -45,7 +45,7 @@ const getFullWorkspace = (app: Hono, cookie: string, organizationId: string) =>
 const createWorkspace = (app: Hono, cookie: string, name: string, slug: string) =>
   jsonPost(app, "/api/auth/organization/create", { name, slug }, cookie);
 
-// Personal workspaces accept only owners, so role-based invitations need a shared one.
+// Personal workspaces accept no invitations, so role-based invitations need a shared one.
 const sharedWorkspace = async (app: Hono, cookie: string) => {
   const created = (await (await createWorkspace(app, cookie, "Shared", "shared")).json()) as {
     id: string;

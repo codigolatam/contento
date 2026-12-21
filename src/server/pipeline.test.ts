@@ -245,7 +245,7 @@ describe("pipeline api", () => {
         { cookie: ada.cookie },
       );
       expect(inviteRes.status).toBe(400);
-      // Personal workspaces only accept owners, so the foreign membership is
+      // Personal workspaces accept no invitations, so the foreign membership is
       // planted directly, as a legacy row would be.
       await database.execute(
         `INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES ('grace-foreign', '${adaPersonal}', '${grace.userId}', 'member', now())`,
@@ -254,6 +254,15 @@ describe("pipeline api", () => {
         `SELECT id FROM member WHERE user_id = '${grace.userId}' AND organization_id = '${adaPersonal}'`,
       )) as { rows: { id: string }[] };
       expect(foreignMembership.rows).toHaveLength(1);
+      // Una membresía heredada no da acceso aunque la sesión apunte a ese espacio.
+      await post(
+        app,
+        "/api/auth/organization/set-active",
+        { organizationId: adaPersonal },
+        { cookie: grace.cookie },
+      );
+      const onForeign = await post(app, "/api/pieces", { topic: "topic" }, { cookie: grace.cookie });
+      expect(((await onForeign.json()) as { workspaceId: string }).workspaceId).toBe(gracePersonal);
       await post(
         app,
         "/api/auth/organization/set-active",
@@ -1044,7 +1053,9 @@ describe("pipeline api", () => {
       const events = await pieceEvents(database, pieceId);
       const deleted = events.find((event) => event.type === "piece.resource_deleted");
       expect(deleted?.actor).toBe(`user:${session.userId}`);
-      expect(deleted?.data).toMatchObject({ resource: { id: documentId, title: "source" } });
+      expect(deleted?.data).toMatchObject({
+        resource: { id: documentId, title: "source", body: "notes" },
+      });
 
       const documentEvents = await listEvents(database.db, { entityType: "document", entityId: documentId });
       expect(documentEvents).toHaveLength(1);

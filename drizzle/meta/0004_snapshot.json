@@ -1,5 +1,5 @@
 {
-  "id": "2ff13adc-a94f-453e-8f61-963a216108c4",
+  "id": "a27a50ef-b8de-4e22-b244-fe53c1903d2e",
   "prevId": "e599b725-a594-4c31-a268-93a25a13f6a6",
   "version": "7",
   "dialect": "postgresql",
@@ -470,7 +470,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "document_manuscript_requires_piece": {
+          "name": "document_manuscript_requires_piece",
+          "value": "type <> 'manuscript' OR piece_id IS NOT NULL"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.event": {
@@ -518,7 +523,7 @@
           "type": "timestamp",
           "primaryKey": false,
           "notNull": true,
-          "default": "now()"
+          "default": "clock_timestamp()"
         },
         "data": {
           "name": "data",
@@ -1213,7 +1218,21 @@
         }
       },
       "indexes": {},
-      "foreignKeys": {},
+      "foreignKeys": {
+        "user_personal_workspace_id_organization_id_fk": {
+          "name": "user_personal_workspace_id_organization_id_fk",
+          "tableFrom": "user",
+          "tableTo": "organization",
+          "columnsFrom": [
+            "personal_workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "user_email_unique": {

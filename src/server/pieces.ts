@@ -84,7 +84,15 @@ export const findPiece = (db: DbHandle, workspaceId: string, pieceId: string) =>
 export const lockPiece = (db: DbHandle, workspaceId: string, pieceId: string) =>
   requirePiece(pieceById(db, workspaceId, pieceId).for("update"));
 
-const resourceSnapshot = (row: { id: string; title: string }) => ({
+// Copia completa del recurso tal como era: el rastro sobrevive a su borrado.
+const resourceSnapshot = (row: { id: string; title: string; body: string | null }) => ({
+  id: row.id,
+  title: row.title,
+  body: row.body,
+});
+
+// El snapshot de la aprobación registra solo ids y títulos del soporte (PRD CU-3).
+const supportSnapshot = (row: { id: string; title: string }) => ({
   id: row.id,
   title: row.title,
 });
@@ -248,7 +256,7 @@ export const approvePiece = async (db: Db, workspaceId: string, pieceId: string,
         angle: existing.angle,
         support: {
           count: support.length,
-          resources: support.map(resourceSnapshot),
+          resources: support.map(supportSnapshot),
         },
       },
     });
@@ -333,6 +341,18 @@ export const findDocument = async (db: DbHandle, workspaceId: string, documentId
   return row;
 };
 
+// Bloquea primero el recurso: así ningún enlace concurrente puede añadir una pieza
+// entre la comprobación de soporte aprobado y el borrado.
+export const lockResource = async (db: DbHandle, workspaceId: string, documentId: string) => {
+  const [row] = await db
+    .select()
+    .from(document)
+    .where(and(eq(document.id, documentId), eq(document.workspaceId, workspaceId)))
+    .for("update");
+  if (row?.type !== "resource") throw new HttpError(404, "document_not_found");
+  return row;
+};
+
 export const lockDocumentPieces = (db: DbHandle, workspaceId: string, documentId: string) =>
   db
     .select({ id: piece.id, status: piece.status })
@@ -348,12 +368,7 @@ export const deleteDocument = async (
   documentId: string,
   actor: string,
 ) => {
-  const [existing] = await db
-    .select()
-    .from(document)
-    .where(and(eq(document.id, documentId), eq(document.workspaceId, workspaceId)))
-    .for("update");
-  if (existing?.type !== "resource") throw new HttpError(404, "document_not_found");
+  const existing = await lockResource(db, workspaceId, documentId);
   const linked = await db
     .select({ pieceId: pieceDocument.pieceId })
     .from(pieceDocument)

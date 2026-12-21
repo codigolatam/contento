@@ -42,7 +42,7 @@ Estado: modelo declarado en la propuesta 001 y en el PRD `docs/prd/001-fundacion
   - Una clave de agente pertenece a un workspace y solo tiene los permisos concedidos; eliminar el workspace elimina sus claves.
     - Ancla: `src/server/auth.ts` (`apiKey({ references: "organization" })` liga `referenceId` al workspace; `checkOrgApiKeyPermission` exige membresía y el permiso `apiKey`; `deleteWorkspaceApiKeys` en `organizationHooks.beforeDeleteOrganization` hace la cascada), verificado en `src/server/api-keys.test.ts`
   - Un evento no se edita ni se borra, y su tipo cumple el formato `entidad.accion`.
-    - Ancla: `src/server/events.ts` (la superficie exportada es solo `recordEvent` y `listEvents`; `eventTypePattern` valida el formato —dos segmentos en minúsculas unidos por punto—), verificado en `src/server/events.test.ts`
+    - Ancla: `src/server/events.ts` (la superficie exportada es solo `recordEvent` y `listEvents`; `eventTypePattern` valida el formato —dos segmentos en minúsculas unidos por punto—), verificado en `src/server/events.test.ts` para el formato del tipo y el descarte de eventos de una transacción revertida; la ausencia de operaciones de edición o borrado no tiene prueba y se apoya en la superficie del módulo
 - **Operaciones:**
   - Registrar cuenta (crea su workspace personal), acceder, cerrar sesión.
     - Ancla: `src/server/auth.ts` (`mountAuth`, rutas `/api/auth/*`; el workspace personal en `databaseHooks.user.create.before` y su membresía en `databaseHooks.account.create.before`), verificado en `src/server/auth.test.ts` y `src/server/workspaces.test.ts`.

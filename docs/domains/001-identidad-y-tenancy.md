@@ -6,7 +6,7 @@ Identificar a las personas y a los agentes que trabajan en Contento y delimitar 
 
 ## Referencia del modelo
 
-Estado: modelo declarado en la propuesta 001 y en el PRD `docs/prd/001-fundacion.md`. Todos los conceptos del modelo existen en código; el evento tiene productores en el pipeline; su lectura por API queda pendiente.
+Estado: modelo declarado en la propuesta 001 y en el PRD `docs/prd/001-fundacion.md`. Todos los conceptos del modelo existen en código; el evento tiene productores en el pipeline y lectura por API para las piezas (`GET /api/pieces/:id/events`).
 
 - **Lenguaje ubicuo:**
   - **Cuenta:** persona o agente con identidad propia que accede al sistema con correo y contraseña.
@@ -67,6 +67,6 @@ El dominio responde a quién actúa y en qué espacio. Todo lo demás de Content
 
 ## Estado de salud
 
-- Última revisión: 2026-11-20
+- Última revisión: 2026-12-21
 - Divergencias conocidas:
-  - Las cuentas, los workspaces (con el personal y sus roles `autor`/`editor`), las invitaciones, la clave de agente y el evento existen en código (`organization`, `member`, `invitation`, `apikey` y `event` en `src/server/schema.ts`; plugins `organization` y `apiKey` con sus hooks en `src/server/auth.ts`; `recordEvent`/`listEvents` en `src/server/events.ts`; verificado en `src/server/workspaces.test.ts`, `src/server/api-keys.test.ts` y `src/server/events.test.ts`). El evento ya tiene productores (`/api/pieces`, `/api/resources`); no tiene lectura por API todavía, y la decisión de exponer el rastro queda pendiente.
+  - Las cuentas, los workspaces (con el personal y sus roles `autor`/`editor`), las invitaciones, la clave de agente y el evento existen en código (`organization`, `member`, `invitation`, `apikey` y `event` en `src/server/schema.ts`; plugins `organization` y `apiKey` con sus hooks en `src/server/auth.ts`; `recordEvent`/`listEvents` en `src/server/events.ts`; verificado en `src/server/workspaces.test.ts`, `src/server/api-keys.test.ts` y `src/server/events.test.ts`). El evento ya tiene productores (`/api/pieces`, `/api/resources`) y lectura por API para las piezas (`GET /api/pieces/:id/events`); el borrado de un recurso suelto se registra en el propio recurso, sin ruta de lectura.

@@ -59,8 +59,7 @@ puerta humana. Toda superficie posterior consume esta API.
   workspace.
 - El borrado público de documentos se restringe a `recurso`: el
   manuscrito no tiene CRUD genérico y su ciclo depende de la pieza.
-- La identidad no vacía se valida también en el dominio, no solo
-  en el borde HTTP.
+- La identidad no vacía se valida en el borde HTTP (`pipeline.ts`); el dominio no repite esa guarda.
 - Permisos en el servidor: `aprobar` exige actor de sesión
   (cualquier miembro; `403` a clave de API); desligar recursos de una
   pieza aprobada también, y borrar un recurso que sostenga alguna pieza
@@ -160,7 +159,7 @@ Decisiones transversales del plan:
   - Contexto: sin `activeOrganizationId` válido, el workspace es el personal del propio usuario —la asociación estable es `user.personalWorkspaceId` —puntero inmutable, `NOT NULL`, escrito al crear la cuenta dentro del registro—, no el slug (renombrable) ni cualquier membresía en una organización `personal` (un usuario puede ser invitado al espacio personal de otro)—; el campo solo se escribe al crear la cuenta: `organization/create`, `accept-invitation` y `set-active` no lo tocan; la búsqueda de espacio personal se hace por el puntero y exige que la cuenta tenga membresía en ese espacio; nunca se hace por slug ni por otra membresía en una organización personal; la clave llega por la cabecera `x-api-key` y se verifica con `auth.api.verifyApiKey` (`referenceId` = workspace); la sesión tiene prioridad si llegan ambas; si la sesión no resuelve un espacio personal con membresía responde 403 sin probar la clave (fallo cerrado: el registro garantiza esa membresía, así que el caso solo aparece con datos alterados fuera de la aplicación); el actor para eventos es `user:{userId}`/`api-key:{keyId}`.
 - [x] `src/server/pieces.ts`: operaciones de dominio sobre `DbHandle`
   - Aporta: la lógica de la puerta, la madurez y las reglas de recursos queda pura y testeable, reutilizable por las tareas 011, 012 y 013; `approvePiece` confirma cambio + evento en una transacción.
-  - Contexto: «pieza aprobada» para la regla de soporte es `status !== 'proposal'`; solo documentos `type='resource'` son ligables por API; `recordEvent` ya acepta el handle transaccional. Aprobar registra el snapshot del soporte en el evento; ligar, desligar y borrar registran evento con snapshot del recurso. La identidad no vacía se valida en dominio, no solo en las rutas.
+  - Contexto: «pieza aprobada» para la regla de soporte es `status !== 'proposal'`; solo documentos `type='resource'` son ligables por API; `recordEvent` ya acepta el handle transaccional. Aprobar registra el snapshot del soporte en el evento; ligar, desligar y borrar registran evento con snapshot del recurso. La identidad no vacía se valida en las rutas (`pipeline.ts`); el dominio no repite esa guarda.
 - [x] `src/server/pipeline.ts` + wiring: rutas bajo `/api` montadas con `mountPipeline(app, { db, auth })` paralelo a `mountAuth`, conectado en `server.ts`
   - Aporta: la API consumible por la interfaz (014) y por agentes queda publicada; los errores son JSON `{ error, ... }` con 400 validación, 401 sin actor, 403 clave en puerta humana, 404 recurso de otro workspace y 409 congelado o requisitos faltantes.
   - Contexto: `createApp` sigue sin acceso a la base de datos; `GET /api/pieces` sirve `maturity` por pieza; `GET /api/pieces/:id` devuelve la proyección editorial `{ piece, resources, manuscript }` —el manuscrito `null` hasta 011— + `missing[]` + `maturity`; los endpoints de recursos viven bajo `/api/resources` —la API pública proyecta el modelo editorial, no la tabla interna—: `POST` exige título y nota no vacíos y acepta `pieceIds` para nacer ligado, `GET` lista los recursos del workspace con sus piezas y `DELETE` solo opera sobre recursos.
@@ -220,7 +219,7 @@ Decisiones transversales del plan:
 
 - `GET /api/pieces` sirve `maturity` calculada en el servidor para cada pieza (Z, I)
 - `GET /api/pieces/:id` devuelve la proyección `{ piece, resources, manuscript }` —`manuscript: null` en esta tarea—, `missing[]` y `maturity` (O)
-- `GET /api/pieces/:id/events` devuelve el rastro de la pieza, en orden, con `type`, `actor`, `occurredAt` y `data`; incluye los eventos de sus recursos, y otro workspace recibe 404 (el PRD exige consultarlo en cualquier pieza, activa o archivada)
+- `GET /api/pieces/:id/events` devuelve el rastro de la pieza, en orden, con `type`, `actor`, `occurredAt` y `data`; incluye los eventos de la pieza y los de ligar, desligar y borrar sus recursos; el borrado de un recurso suelto se registra en el propio recurso y no aparece en ninguna pieza; otro workspace recibe 404 (el PRD exige consultarlo en cualquier pieza, activa o archivada)
 
 ## Revisión
 

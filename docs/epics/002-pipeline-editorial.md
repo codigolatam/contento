@@ -56,8 +56,7 @@ permite reconstruir por qué la pieza avanzó, se frenó o murió.
 - **Dependencias:** 010 sienta la resolución de actor, el modelo
   y la primera puerta; 014 monta la primera superficie con datos
   sobre esa API; 011 reutiliza la ficha congelada en la vista de
-  redacción; 012 cierra los movimientos hacia atrás y expone el
-  rastro de eventos por HTTP; 013 solo necesita la API de
+  redacción; 012 cierra los movimientos hacia atrás y añade el motivo al rastro (la lectura por HTTP ya existe desde 010); 013 solo necesita la API de
   recursos y enlaces.
 - **Decisiones transversales (ya tomadas):**
   - La resolución de actor —persona por sesión o agente por clave
